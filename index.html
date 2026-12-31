@@ -114,6 +114,22 @@
   body.theme-away:not(.menu-open) .theme-btn:not(:focus-visible) {
     transform: translateY(150%); opacity: 0; pointer-events: none;
   }
+  /* Studio Planner: the same glass, in the opposite corner; comes and goes with the theme switch */
+  .planner-btn {
+    position: fixed; bottom: clamp(24px, 4vw, 48px); right: clamp(24px, 4vw, 48px); z-index: 60;
+    height: 40px; padding: 0 17px 0 13px; border-radius: 999px; display: inline-flex; align-items: center; gap: 9px;
+    font-size: 14px; font-weight: 500; white-space: nowrap; color: var(--fg);
+    background: var(--lens-base); border: 1px solid var(--glass-edge);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
+    box-shadow: inset 0 1px 0 var(--glass-hi), 0 12px 32px var(--glass-drop), 0 2px 6px var(--glass-drop);
+    transition: background .5s var(--ease), border-color .3s var(--ease), transform .5s var(--ease), opacity .35s var(--ease);
+  }
+  .planner-btn svg { width: 18px; height: 18px; color: var(--accent); flex: none; }
+  .planner-btn:hover { border-color: var(--accent); transform: translateY(-2px); }
+  body.theme-away .planner-btn:not(:focus-visible), body.menu-open .planner-btn {
+    transform: translateY(150%); opacity: 0; pointer-events: none;
+  }
+  body.menu-open .planner-btn { visibility: hidden; }
   .tt-icon { position: absolute; top: 50%; width: 16px; height: 16px; margin-top: -8px; }
   .tt-icon svg { display: block; width: 100%; height: 100%; }
   .theme-btn > .tt-sun { left: 9px; }
@@ -638,6 +654,11 @@
       left: calc(20px + env(safe-area-inset-left, 0px));
       bottom: calc(20px + env(safe-area-inset-bottom, 0px));
     }
+    .scroll-hint { left: calc(50% - 44px); bottom: calc(30px + env(safe-area-inset-bottom, 0px)); }  /* midway between the theme switch and the Studio Planner button */
+    .planner-btn {
+      right: calc(20px + env(safe-area-inset-right, 0px));
+      bottom: calc(17px + env(safe-area-inset-bottom, 0px));
+    }
   }
 
   /* ---------- Opening screen ----------
@@ -745,6 +766,11 @@
     </span>
   </button>
 
+  <a class="planner-btn" href="planner/" title="Plan studio lighting in 3D">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5 13 3v10L4 10.5z"/><path d="M8.5 12v9M5.5 21h6M16.5 5.5l3-1.5M17 8.5h3.5M16.5 11.5l3 1.5"/></svg>
+    Studio Planner
+  </a>
+
   <div class="wordmark">
     <div class="cat-layer cat-layer--panther" aria-hidden="true"><div class="cat-intro"><div class="panther"></div></div></div>
     <div class="cat-layer cat-layer--leopard" aria-hidden="true"><div class="cat-intro"><div class="leopard"></div></div></div>
@@ -758,6 +784,7 @@
         <a class="pill" href="#contact" data-close>Contact</a>
         <a class="pill ghost" href="#about" data-close>About</a>
         <a class="pill ghost" href="#work" data-close>Work</a>
+        <a class="pill ghost" href="planner/">Studio Planner</a>
       </nav>
     </div>
   </div>
