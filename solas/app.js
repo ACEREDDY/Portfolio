@@ -1,11 +1,11 @@
-/* Chhaya: pages, camera controls and progress. */
+/* Solas: pages, camera controls and progress. */
 import { anim } from "./anim.js";
 import { WORDS } from "./words.js";
 import * as D from "./content.js";
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], page = $("#page"), nav = $("#nav"), big = $("#big");
 const el = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstElementChild; };
-let mem = { done: [], won: [] }; try { mem = { ...mem, ...JSON.parse(localStorage.chhaya || "{}") }; } catch {} const save = () => { try { localStorage.chhaya = JSON.stringify(mem); } catch {} };
+let mem = { done: [], won: [] }; try { mem = { ...mem, ...JSON.parse(localStorage.solas || localStorage.chhaya || "{}") }; } catch {} const save = () => { try { localStorage.solas = JSON.stringify(mem); } catch {} };
 const roll = [];   // photos taken in this visit
 
 /* ---------- the one live camera ---------- */
@@ -18,7 +18,7 @@ const tip = (host) => { let a = null; host.onpointerdown = e => { if (e.target.t
   host.onpointerup = e => { if (a && !a.m) { const c = sim.canvas.getBoundingClientRect(), x = (e.clientX - c.left) / c.width, y = (e.clientY - c.top) / c.height; if (x > 0 && x < 1 && y > 0 && y < 1) { sim.focusAt(x, y); const r = host.getBoundingClientRect(), f = el(`<i class="fp" style="left:${e.clientX - r.left}px;top:${e.clientY - r.top}px"></i>`); host.append(f); setTimeout(() => f.remove(), 900); } } a = null; }; host.onpointercancel = () => a = null; };
 
 /* ---------- small builders ---------- */
-const head = (t, s) => { document.title = t + " · Chhaya"; page.innerHTML = `<h1 style="--len:${Math.max(...t.split(" ").map(w => w.length))}">${t}</h1><p class="lead">${s}</p>`; };
+const head = (t, s) => { document.title = t + " · Solas"; page.innerHTML = `<h1 style="--len:${Math.max(...t.split(" ").map(w => w.length))}">${t}</h1><p class="lead">${s}</p>`; };
 const add = (h) => { const e = typeof h === "string" ? el(h) : h; page.append(e); return e; };
 const oldPic = (f, cap) => `<figure class="old"><img src="photos/${f}" alt="${cap}" loading="lazy" data-big="${cap}"><figcaption>${cap}</figcaption></figure>`;
 const reveal = (btn, slot, id) => { btn.onclick = () => { const open = slot.childElementCount; slot.replaceChildren(); if (!open) slot.append(anim(id)); btn.textContent = open ? "Show me" : "Hide"; btn.setAttribute("aria-expanded", !open); }; };
@@ -27,9 +27,9 @@ const foot = () => { const i = ROUTES.findIndex(r => r[0] === route), a = ROUTES
 
 /* ---------- home ---------- */
 function home() {
-  document.title = "Chhaya — the camera school, by Keshav Reddy Studios"; page.innerHTML = "";
-  add(`<div class="obs" role="img" aria-label="The Telugu word chhaya, projected upside down through a small hole, as in a camera obscura"><span lang="te" aria-hidden="true">ఛాయ</span><i></i><span lang="te" aria-hidden="true">ఛాయ</span></div>`);
-  add(`<h1>The camera school</h1>`); add(`<p class="lead"><b style="color:var(--fg)">Chhaya</b> means shadow or image in Telugu and Sanskrit. A photograph is a <i>chhaya chitram</i>, a shadow picture. Start here knowing nothing, and learn by using a camera that behaves like a real one.</p>`);
+  document.title = "Solas — the camera school, by Keshav Reddy Studios"; page.innerHTML = "";
+  add(`<div class="obs" role="img" aria-label="The Irish word solas, light, projected upside down through a small hole, as in a camera obscura"><span lang="ga" aria-hidden="true">solas</span><i></i><span lang="ga" aria-hidden="true">solas</span></div>`);
+  add(`<h1>The camera school</h1>`); add(`<p class="lead"><b style="color:var(--fg)">Solas</b> is the Irish word for light, and photography means drawing with light. Start here knowing nothing, and learn by using a camera that behaves like a real one.</p>`);
   const n = mem.done.length, N = D.BASICS.length; add(`<div class="row"><a class="btn go" href="#/basics${n && n < N ? "/" + D.BASICS.find(b => !mem.done.includes(b.id)).id : ""}">${n && n < N ? "Continue the basics" : "Start with the basics"}</a><a class="btn" href="#/camera">Open the camera</a></div>`);
   if (n || mem.won.length) add(`<div style="margin-top:22px"><span class="mut">${n} of ${N} lessons, ${mem.won.length} of ${GOALS.length} camera challenges</span><div class="bar"><i style="width:${(n + mem.won.length) / (N + GOALS.length) * 100}%"></i></div></div>`);
   const c = el(`<div class="cards"></div>`); ROUTES.slice(1).forEach(([id, t, s]) => c.append(el(`<a href="#/${id}"><b>${t}</b><span>${s}</span></a>`))); add(c);
@@ -105,7 +105,7 @@ function cameraPage(arg) {
     }
     const hist = () => { const { h } = S.histogram(); hs.clearRect(0, 0, 380, 128); hs.globalCompositeOperation = "lighter"; let m = 1; h.forEach(a => a.forEach((v, i) => { if (i && i < 63) m = Math.max(m, v); })); h.forEach((a, c) => { hs.fillStyle = ["#d0303f", "#2f9d58", "#3f6fd8"][c]; a.forEach((v, i) => { const q = Math.min(1, v / m) * 122; hs.fillRect(i * 380 / 64, 128 - q, 380 / 64 + .3, q); }); }); hs.globalCompositeOperation = "source-over"; };
     offs.push(S.on(k => { if (k === "set" || k === "person") show(); if (k === "done" || k === "set") hist(); if (k === "frame" && S.live()) hist(); }));
-    const film = () => { const R = $(".roll", C); R.replaceChildren(...roll.map(p => { const f = el(`<figure><figcaption>${p.m}<br><a href="#" download>Save</a></figcaption></figure>`); const c = document.createElement("canvas"); c.width = p.c.width; c.height = p.c.height; c.getContext("2d").drawImage(p.c, 0, 0); f.prepend(c); c.onclick = () => zoom(p.c.toDataURL("image/jpeg", .92), p.m); $("a", f).onclick = e => { e.preventDefault(); p.c.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "chhaya-photo.jpg"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, "image/jpeg", .92); }; return f; })); };
+    const film = () => { const R = $(".roll", C); R.replaceChildren(...roll.map(p => { const f = el(`<figure><figcaption>${p.m}<br><a href="#" download>Save</a></figcaption></figure>`); const c = document.createElement("canvas"); c.width = p.c.width; c.height = p.c.height; c.getContext("2d").drawImage(p.c, 0, 0); f.prepend(c); c.onclick = () => zoom(p.c.toDataURL("image/jpeg", .92), p.m); $("a", f).onclick = e => { e.preventDefault(); p.c.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "solas-photo.jpg"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, "image/jpeg", .92); }; return f; })); };
     $(".shoot", C).onclick = async e => { const a = e.target.dataset.a; if (a === "snap") { if (S.live()) S.live(false); const b = el(`<i class="bl"></i>`); host.append(b); setTimeout(() => b.remove(), 300); S.burst(); const i = S.info(); roll.unshift({ c: S.picture(1200), m: `f/${st.N} ${SIM.shutterLabel(st.t)} ISO ${st.iso}<br>${Math.round(st.f)} mm` }); roll.length = Math.min(roll.length, 12); film(); if (goal) { const r = goal.ok(st, i); if (r === true) { if (!mem.won.includes(goal.id)) mem.won.push(goal.id); save(); say(`<b>Done: ${goal.t}.</b> That is the shot. Pick another challenge below, or keep playing.`, true); goal = null; list(); } else say(`<b>${goal.t}.</b> ${r}`); } }
       if (a === "next") S.set({ moment: st.moment + .43 }); if (a === "live") S.live(!S.live()); if (a === "dolly") { S.reset({ mode: "A", light: "golden", N: 8, iso: 400, f: 28, dist: 1.9, az: 0, h: 1.5, ay: 1.45 }); S.glide({ f: 236, dist: 16 }, 6500); say("<b>Dolly zoom.</b> You walk back 14 metres while zooming from 28 to 236 mm. The person stays the same size and the monument grows."); } show(); };
     add(`<h2>Set it up for me</h2>`); const R = add(`<div class="ch"></div>`); RECIPES.forEach(([t, p, s]) => { const b = el(`<button type="button"><b>${t}</b><span>${s}</span></button>`); b.onclick = () => { goal = null; list(); S.reset(p); show(); say(`<b>${t}.</b> ${s}`); up(); }; R.append(b); });

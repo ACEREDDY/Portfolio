@@ -1,4 +1,4 @@
-/* Chhaya: everything the school teaches, except the A to Z of words (see words.js). All text is written for this site. */
+/* Solas: everything the school teaches, except the A to Z of words (see words.js). All text is written for this site. */
 const P = "photos/", M = "../photos/";
 
 /* ---------- Basics: [id, title, one line, paragraphs, animation, camera settings to try, quiz] ---------- */

@@ -1,4 +1,4 @@
-/* Chhaya: the short animations. Each one is drawn on a 480 x 300 board as a function of time (t, seconds) and one control (v). */
+/* Solas: the short animations. Each one is drawn on a 480 x 300 board as a function of time (t, seconds) and one control (v). */
 const W = 480, H = 300, C = { bg: "#151517", p2: "#212125", fg: "#e8e8e6", mut: "#a3a29e", dim: "#55555a", red: "#ff3b52", amb: "#f6b64c", blu: "#64aef0", grn: "#74c890", gl: "rgba(140,200,240,.28)" };
 const TAU = Math.PI * 2, cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), mix = (a, b, k) => a + (b - a) * k, ease = x => { x = cl(x); return x * x * (3 - 2 * x); };
 const pp = (t, p) => { const x = (t / p) % 1; return x < .5 ? x * 2 : 2 - x * 2; }, sp = (t, p) => ease(pp(t, p));

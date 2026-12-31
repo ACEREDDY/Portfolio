@@ -136,6 +136,7 @@
     box-shadow: inset 0 1px 0 var(--glass-hi), 0 12px 32px var(--glass-drop), 0 2px 6px var(--glass-drop);
     transition: background .5s var(--ease), border-color .3s var(--ease), transform .5s var(--ease), opacity .35s var(--ease);
   }
+  .school-btn { bottom: calc(clamp(24px, 4vw, 48px) + 50px); }  /* Camera School sits just above it */
   .planner-btn svg { width: 18px; height: 18px; color: var(--accent); flex: none; }
   .planner-btn:hover { border-color: var(--accent); transform: translateY(-2px); }
   body.theme-away .planner-btn:not(:focus-visible), body.menu-open .planner-btn {
@@ -270,7 +271,7 @@
   .dissolve { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
   /* Tall screens (phones, portrait tablets): face on top, name underneath */
   @media (max-aspect-ratio: 3/2) {
-    .wordmark { align-items: end; padding-bottom: 13vh; padding-bottom: 13svh; }
+    .wordmark { align-items: end; padding-bottom: 13vh; padding-bottom: max(13svh, calc(128px + env(safe-area-inset-bottom, 0px))); }  /* clear of the two buttons */
     .leopard { top: 5vh; height: 58%; }
     .wordmark h1 { font-size: clamp(36px, min(11vw, 10vh), 150px); }
   }
@@ -721,6 +722,7 @@
       right: calc(20px + env(safe-area-inset-right, 0px));
       bottom: calc(17px + env(safe-area-inset-bottom, 0px));
     }
+    .school-btn { bottom: calc(67px + env(safe-area-inset-bottom, 0px)); }
   }
 
   /* ---------- Opening screen ----------
@@ -828,6 +830,10 @@
     </span>
   </button>
 
+  <a class="planner-btn school-btn" href="solas/" title="Learn the camera with a live simulator">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A1.5 1.5 0 0 1 4.5 7H7.5L9 4.5h6L16.5 7h3A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.8" r="3.4"/></svg>
+    Camera School
+  </a>
   <a class="planner-btn" href="planner/" title="Plan studio lighting in 3D">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5 13 3v10L4 10.5z"/><path d="M8.5 12v9M5.5 21h6M16.5 5.5l3-1.5M17 8.5h3.5M16.5 11.5l3 1.5"/></svg>
     Studio Planner
@@ -848,7 +854,7 @@
         <a class="pill ghost" href="#about" data-close>About</a>
         <a class="pill ghost" href="#work" data-close>Work</a>
         <a class="pill ghost" href="planner/">Studio Planner</a>
-        <a class="pill ghost" href="chhaya/">Camera School</a>
+        <a class="pill ghost" href="solas/">Camera School</a>
       </nav>
     </div>
   </div>

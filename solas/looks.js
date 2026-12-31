@@ -1,4 +1,4 @@
-/* Chhaya: what the same scene would have looked like through the cameras of each age. Works on the visitor's device only. */
+/* Solas: what the same scene would have looked like through the cameras of each age. Works on the visitor's device only. */
 const rnd = (x, y = 0) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); }, cl = x => x < 0 ? 0 : x > 1 ? 1 : x, S = x => x * x * (3 - 2 * x);
 const small = (src, w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high"; g.drawImage(src, 0, 0, w, h); return c; };
 const cloud = (x, y, s) => { x /= s; y /= s; const i = Math.floor(x), j = Math.floor(y), f = S(x - i), g = S(y - j); return (rnd(i, j) * (1 - f) + rnd(i + 1, j) * f) * (1 - g) + (rnd(i, j + 1) * (1 - f) + rnd(i + 1, j + 1) * f) * g; };

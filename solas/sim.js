@@ -1,4 +1,4 @@
-/* Chhaya: the camera.
+/* Solas: the camera.
    A photo is built the way a real one is: many sharp pictures, each seen through a different point of the lens opening and at a
    different instant while the shutter is open, are added together. Blur, bokeh and motion come out of that sum by themselves. */
 import * as THREE from "three";

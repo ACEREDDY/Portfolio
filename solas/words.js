@@ -1,4 +1,4 @@
-/* Chhaya: photography words, A to Z, explained in our own words. word | meaning | animation (optional) */
+/* Solas: photography words, A to Z, explained in our own words. word | meaning | animation (optional) */
 export const WORDS = `
 Abstract|A picture about shape, colour or texture, where the subject is hard to name or does not matter.
 Action|Photos of movement: sport, animals, dance. Usually fast shutter speeds and continuous autofocus.|burst

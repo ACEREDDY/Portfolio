@@ -1,4 +1,4 @@
-/* Chhaya: the little park the simulator photographs.
+/* Solas: the little park the simulator photographs.
    Everything that moves is a function of time, so an exposure can ask "where is it at 12.034 s?" as often as it needs. */
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
