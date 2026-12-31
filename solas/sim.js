@@ -155,7 +155,7 @@ export function createSim() {
     stop() { running = false; live = false; tween = null; cancelAnimationFrame(raf); raf = 0; api.ro?.disconnect(); host = null; canvas.remove(); },
     info() { const D = focusAt(), d = dof(s, D); return { D, ...d, off: evScene() + metered - evCam(), ev: evCam(), n, goal: TARGET(), crop: cropOf(s.sensor), rick: rickX(s.moment) }; },
     sees(x, y, z) { place(); const F = frame(); cam.aspect = F.w / F.h; cam.fov = 2 * Math.atan(F.h / 2 / s.f) * 180 / Math.PI; cam.updateProjectionMatrix(); const q = new V3(x, y, z).project(cam); return Math.abs(q.x) < .95 && Math.abs(q.y) < .95 && q.z < 1; },
-    live(v) { if (v !== undefined) { live = v; liveT = s.moment; redo(); tell("set"); } return live; }, clips(v) { clips = v; develop(); wake(); }, histogram,
+    live(v) { if (v !== undefined) { live = v; liveT = s.moment; redo(); tell("set"); } return live; }, clips(v) { clips = v; develop(); wake(); }, histogram, begun: () => n > 0,
     focusAt(px, py) {   // tap to focus: how far away is the thing under the finger?
       place(); park.setTime(s.moment); const F = frame(); cam.aspect = F.w / F.h; cam.fov = 2 * Math.atan(F.h / 2 / s.f) * 180 / Math.PI; cam.updateProjectionMatrix(); const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(px * 2 - 1, 1 - py * 2), cam);
       const hit = rc.intersectObjects(park.scene.children, true).find(h => h.distance > .2 && h.object.type !== "Line" && h.distance < 1400); const D = hit ? hit.point.clone().sub(base).dot(fwd) : 1e4; api.set({ focus: D > 900 ? "inf" : +D.toFixed(2) }); return D; },
