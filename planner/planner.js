@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+import { GELS } from "./gels.js";
 import { HELP, SHAPERS, WORDS, LESSON } from "./learn.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
@@ -62,21 +63,6 @@ const SURFACES = { white: { label: "White", rho: .8, gain: 1.5, tint: [1, 1, 1] 
 const FLAG_SIZES  = { s: [.45, .6, "45 × 60 cm"], m: [.6, .9, "60 × 90 cm"], l: [1.2, 1.2, "1.2 × 1.2 m"] };
 const SCRIM_SIZES = { s: [.6, .6, "60 × 60 cm"], m: [1.2, 1.2, "1.2 × 1.2 m"], l: [1.8, 1.8, "1.8 × 1.8 m"] };
 const SILKS = { quarter: { label: "¼ stop", tau: .84 }, half: { label: "½ stop", tau: .7 }, full: { label: "1 stop", tau: .5 }, double: { label: "2 stop", tau: .25 } };
-/* Gels: colour + the light they cost (transmission, roughly as the Lee/Rosco swatch books list them) */
-const GELS = {
-  none:    { label: "None" },
-  hcto:    { label: "½ CTO · warm",      rgb: [1, .86, .7],   t: .72 },
-  cto:     { label: "Full CTO · tungsten", rgb: [1, .72, .45], t: .47 },
-  hctb:    { label: "½ CTB · cool",      rgb: [.82, .9, 1],   t: .52 },
-  ctb:     { label: "Full CTB · daylight blue", rgb: [.68, .8, 1], t: .36 },
-  yellow:  { label: "Yellow",            rgb: [1, .9, .25],   t: .7 },
-  red:     { label: "Red",               rgb: [1, .12, .1],   t: .1 },
-  magenta: { label: "Magenta",           rgb: [1, .25, .75],  t: .2 },
-  purple:  { label: "Purple",            rgb: [.6, .22, 1],   t: .1 },
-  blue:    { label: "Blue",              rgb: [.15, .3, 1],   t: .08 },
-  teal:    { label: "Teal",              rgb: [.2, .85, .85], t: .3 },
-  green:   { label: "Green",             rgb: [.25, 1, .3],   t: .25 },
-};
 // the gel's colour, scaled so its brightness is 1 (the light lost is counted separately, in t)
 const gelTint = g => { const G = GELS[g]; if (!G || !G.rgb) return [1, 1, 1]; const [r, gg, b] = G.rgb, L = .2126 * r + .7152 * gg + .0722 * b; return [r / L, gg / L, b / L]; };
 const GRIP = { reflector: "Reflector", flag: "Flag", scrim: "Scrim", vflat: "V-flat" };
@@ -2115,7 +2101,7 @@ function showRefSummary(r) {
   const esc = t => String(t).replace(/[&<>]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]);
   if (r.fail) { $("#refSum").innerHTML = `<div class="warn">${esc(r.fail)}</div>`; return; }
   const c = r.conf || {}, cls = { High: "ok", Medium: "warn", Low: "bad" }[c.level] || "";
-  $("#refSum").innerHTML = `<dt>Subject</dt><dd>${esc(r.summary)}</dd><dt>Confidence</dt><dd><b class="conf ${cls}">${esc(c.level || "")}</b>${c.why ? ` · ${esc(c.why)}` : ""}</dd>` + r.lines.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("") +
+  $("#refSum").innerHTML = `<dt>Subject</dt><dd>${esc(r.summary)}</dd><dt>Confidence</dt><dd><b class="conf ${cls}">${esc(c.level || "")}</b>${c.why ? ` · ${esc(c.why)}` : ""}</dd>` + r.lines.map(([a, b, g]) => `<dt>${esc(a)}</dt><dd>${g && GELS[g] && GELS[g].rgb ? `<i class="gdot" style="background:#${new THREE.Color(...GELS[g].rgb).getHexString()}"></i>` : ""}${esc(b)}</dd>`).join("") +
     r.notes.map(n => `<div class="note">${esc(n)}</div>`).join("") +
     `<div class="note">This is a close starting point, not an exact copy: one photo can't show every light. Fine-tune by eye with the reference next to the camera view.</div>`;
 }
@@ -2131,6 +2117,13 @@ function showRefFix(r) {
     const cur = k => refFix[k] != null ? refFix[k] : Math.round(r.guess[k]);
     slider(root, { label: "Main light comes from", min: -180, max: 180, get: () => cur("az"), set: v => { refFix.az = v; redo(); }, fmt: sideText, quiet });
     slider(root, { label: "Main light height", min: -30, max: 75, get: () => cur("el"), set: v => { refFix.el = v; redo(); }, fmt: v => Math.abs(v) < 6 ? "eye level" : `${Math.abs(v)}° ${v > 0 ? "above" : "below"} the eyes`, quiet });
+    const cols = Object.entries(GELS).map(([k, g]) => [k, k === "none" ? "White (no gel)" : g.label]);
+    const pick = (label, get, set) => {
+      const f = document.createElement("div"); f.className = "field"; f.innerHTML = `<label><span>${label}${q("Gel")}</span></label><select class="btn" style="width:100%" aria-label="${label}">${cols.map(([k, t]) => `<option value="${k}"${k === get ? " selected" : ""}>${t}</option>`).join("")}</select>`;
+      f.querySelector("select").onchange = e => { set(e.target.value); redo(); }; root.appendChild(f);
+    };
+    pick("Main light colour", refFix.gel || r.guess.gel || "none", v => refFix.gel = v);
+    if (r.guess.gel2) pick("Second light colour", refFix.gel2 || r.guess.gel2, v => refFix.gel2 = v);
     seg(root, { label: "Shadow edges", options: [["very soft", "Very soft"], ["soft", "Soft"], ["medium", "Medium"], ["hard", "Hard"]], get: () => refFix.soft || r.guess.soft, set: v => { refFix.soft = v; redo(); }, quiet });
   }
   fields = keep;
@@ -2167,11 +2160,13 @@ async function buildFromRef() {
     const setRatios = () => {
       const lv = lightLevels(), ke = keyD && lv.get(keyD.id);
       if (!ke) return;
+      const want = new Map([[keyD, keyD.stops]]);
       for (const d of state.lights) {
         const l = roles.get(d.id), e = lv.get(d.id);
-        if (d === keyD || l.ratio == null || !e) continue;
-        d.stops = clamp(d.stops + Math.log2(l.ratio * ke / e), HEADS[d.head].min, 0);
+        if (d !== keyD && l.ratio != null && e) want.set(d, d.stops + Math.log2(l.ratio * ke / e));
       }
+      const over = Math.max(0, ...want.values());   // a dark gel can need more power than the flash has: turn everything down together instead
+      for (const [d, v] of want) d.stops = clamp(v - over, HEADS[d.head].min, 0);
     };
     setRatios(); matchExposure();
     // check the result the same way the photo was read, and nudge the lights until the two readings agree
@@ -2184,7 +2179,7 @@ async function buildFromRef() {
         const c = new THREE.Color(state.backdrop.color), mx = Math.max(c.r, c.g, c.b, 1e-3); c.multiplyScalar(Math.min(clamp(2 ** (st * .85), .2, 5), .9 / mx)); state.backdrop.color = "#" + c.getHexString();
       }
     } else if (person && keyD) {
-      const A = r.measure, Rm = await refMod(), start = sphereOf(keyD);
+      const A = r.measure, Rm = await refMod(), start = sphereOf(keyD); let twoStart = null;
       for (let it = 0; it < 3; it++) {
         refStatus(`Checking the match… ${it + 1}/3`);
         syncScene(); envDirty = true; updateEnv(); await pause();
@@ -2198,6 +2193,14 @@ async function buildFromRef() {
             // the reading itself wobbles by several degrees, so move part of the way and never far from the first estimate
             placePolar(keyD, clamp(p.az + clamp(dAz, -20, 20) * .5, start.az - 15, start.az + 15), clamp(p.el + clamp(dEl, -15, 15) * .5, Math.max(-40, start.el - 10), Math.min(75, start.el + 10)), p.r); moved = true;
           }
+        }
+        // two coloured lights: each colour shows its own light on the face, so the second one can be checked as well
+        const twoD = state.lights.find(d => roles.get(d.id).role === "two");
+        if (twoD && A.two && B.two) {
+          const q = sphereOf(twoD), s0 = twoStart || (twoStart = q), dA = ((A.two.az - B.two.az + 540) % 360) - 180, dE = A.two.el - B.two.el;
+          if (!A.manual && (Math.abs(dA) > 6 || Math.abs(dE) > 6)) { placePolar(twoD, clamp(q.az + clamp(dA, -20, 20) * .5, s0.az - 15, s0.az + 15), clamp(q.el + clamp(dE, -15, 15) * .5, Math.max(-40, s0.el - 10), Math.min(75, s0.el + 10)), q.r); moved = true; }
+          const st = clamp(Math.log2(A.two.ratio / B.two.ratio) * .8, -1.5, 1.5);
+          if (Math.abs(st) > .15) { roles.get(twoD.id).ratio *= 2 ** st; moved = true; }
         }
         const fillD = state.lights.find(d => roles.get(d.id).role === "fill" && !isRefl(d));
         if (fillD && !A.edge && A.fill.ratio > .03 && B.fill.ratio > .005) {

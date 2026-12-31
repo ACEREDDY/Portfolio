@@ -36,6 +36,7 @@ export function loadBodyFinder() {
 }
 
 /* ---------- pixels ---------- */
+import { GELS } from "./gels.js";
 const LIN = new Float32Array(256).map((_, i) => { const v = i / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
 const toSrgb = v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -165,6 +166,52 @@ function solve3(A, b) {
     for (let r = 0; r < 3; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k < 4; k++) M[r][k] -= f * M[c][k]; }
   }
   return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
+}
+
+/* ---------- coloured light (gels) ----------
+   Skin under white light is always some shade of orange-brown. Divide that out and what's left is the colour of the light. */
+const SKIN = [.55, .265, .196], LUM = [.2126, .7152, .0722];
+const satOf = c => { const mx = Math.max(...c); return mx > 0 ? (mx - Math.min(...c)) / mx : 0; };
+const hueOf = c => { const [r, g, b] = c, mx = Math.max(r, g, b), d = mx - Math.min(r, g, b) || 1e-9; return (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60; };
+const oneHue = (a, b) => satOf(a) > .5 && satOf(b) > .5 && Math.abs(((hueOf(a) - hueOf(b) + 540) % 360) - 180) < 38;   // light and dark parts of the same colour, not two lights
+// warm shadows beside neutral highlights are what skin and a warm edit look like, not an orange light
+const warmSkin = (a, g1, b, g2) => { const c = g1 === "none" ? b : g2 === "none" ? a : null; if (!c) return false; const h = hueOf(c); return h < 55 || h > 350; };
+function nearestGel(inc) {   // inc: colour of the light, any scale
+  if (satOf(inc) < .5) return "none";
+  const mx = Math.max(...inc), v = inc.map(x => Math.sqrt(Math.max(0, x) / mx)); let best = "none", bd = 1e9;
+  for (const [k, g] of Object.entries(GELS)) if (g.rgb && satOf(g.rgb) > .5) { const m = Math.max(...g.rgb), d = g.rgb.reduce((s, x, i) => s + (Math.sqrt(x / m) - v[i]) ** 2, 0); if (d < bd) { bd = d; best = k; } }
+  return best;
+}
+function lightColours(P, lm, N, Wt, r) {
+  const { W, H } = P, idx = [], C = [];
+  for (let i = 0; i < N.length; i++) if (Wt[i]) { const q = rectStats(P, lm[i].x * W - r, lm[i].y * H - r, lm[i].x * W + r, lm[i].y * H + r); if (q) { idx.push(i); C.push(q.lin); } }
+  if (idx.length < 60) return null;
+  const top = C.map(c => Math.max(...c)).sort((a, b) => a - b)[Math.floor(C.length * .9)];
+  const use = C.map((c, j) => j).filter(j => Math.max(...C[j]) > top * .08 && Math.max(...C[j]) > .004);
+  if (use.length < 40 || median(use.map(j => satOf(C[j]))) < .12) return null;   // too dark to tell, or black and white
+  const pt = C.map(c => { const q = c.map((v, k) => v / SKIN[k]), s = q[0] + q[1] + q[2] || 1; return q.map(v => v / s); });
+  const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), avg = (js, wt) => { let s = 0; const o = [0, 0, 0]; for (const j of js) { const w = wt ? wt(j) : 1; s += w; for (let k = 0; k < 3; k++) o[k] += w * pt[j][k]; } return o.map(v => v / (s || 1)); };
+  const far = (c) => use.slice().sort((a, b) => D(pt[b], c) - D(pt[a], c)).slice(0, Math.max(5, Math.round(use.length * .05)));
+  const mean = avg(use, j => Math.max(...C[j]));
+  let a = avg(far(mean)), b = avg(far(a)), ga = [], gb = [];
+  for (let it = 0; it < 12; it++) { ga = use.filter(j => D(pt[j], a) <= D(pt[j], b)); gb = use.filter(j => D(pt[j], a) > D(pt[j], b)); if (!ga.length || !gb.length) break; a = avg(ga); b = avg(gb); }
+  const share = Math.min(ga.length, gb.length) / use.length;
+  if (share > .08) {   // the purest third of each group: the rest is where the two lights mix
+    const pure = (g, o) => avg(g.slice().sort((x, y) => D(pt[y], o) - D(pt[x], o)).slice(0, Math.max(4, Math.round(g.length * .33))));
+    const pa = pure(ga, b), pb = pure(gb, a), g1 = nearestGel(pa), g2 = nearestGel(pb);
+    if (D(pa, pb) > .32 && g1 !== g2 && !oneHue(pa, pb) && !warmSkin(pa, g1, pb, g2) && Math.max(satOf(pa), satOf(pb)) > .62) {
+      // every point on the face = some of light 1 + some of light 2
+      const ca = pa.map((v, k) => v * SKIN[k]), cb = pb.map((v, k) => v * SKIN[k]), dot = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+      const aa = dot(ca, ca), bb = dot(cb, cb), ab = dot(ca, cb), det = aa * bb - ab * ab, A = new Float32Array(N.length), B = new Float32Array(N.length);
+      idx.forEach((i, j) => { const x = dot(C[j], ca), y = dot(C[j], cb); let u = (x * bb - y * ab) / det, v = (y * aa - x * ab) / det; if (u < 0) { u = 0; v = y / bb; } if (v < 0) { v = 0; u = Math.max(0, x / aa); } A[i] = u; B[i] = Math.max(0, v); });
+      const one = { inc: pa, gel: g1, L: A, pix: Math.max(...ca) }, two = { inc: pb, gel: g2, L: B, pix: Math.max(...cb) };
+      for (const o of [one, two]) { o.f = fitKey(N, o.L, Wt, 130); o.lum = o.inc[0] * LUM[0] + o.inc[1] * LUM[1] + o.inc[2] * LUM[2]; const m = [...o.L].filter((_, i) => Wt[i]); o.fit = o.f ? 1 - o.f.err / Math.max(1e-12, variance(o.L, Wt)) : 0; o.seen = o.pix * m.reduce((s, v) => s + v, 0) / m.length; }
+      if (one.f && two.f && one.f.k > 0 && two.f.k > 0) return { pair: [one, two].sort((x, y) => y.seen - x.seen) };
+    }
+  }
+  const deep = avg(use.slice().sort((x, y) => satOf(pt[y]) - satOf(pt[x])).slice(0, Math.max(8, Math.round(use.length * .33))));   // bright spots wash out, so take the colour from the purest third
+  const h = hueOf(deep), warm = h < 55 || h > 350, gel = satOf(deep) > .7 && satOf(mean) > (warm ? (h < 14 || h > 350 ? .66 : .8) : .6) ? nearestGel(deep) : "none";   // one tint all over: only a strong colour is a gel, a mild one is just a warm or cool edit
+  return gel === "none" ? null : { one: { gel, inc: mean, ch: [0, 1, 2].sort((x, y) => mean[y] * SKIN[y] - mean[x] * SKIN[x])[0] } };
 }
 
 /* ---------- catchlights: the cornea is a small curved mirror, so each bright spot is a light seen from the subject ---------- */
@@ -321,6 +368,12 @@ function portrait(P, lm) {
   for (let i = 0; i < n468; i++) if (Wt[i] && along(i) > .74) { foreN++; if (tex[i] > Math.max(.16, cheekTex * 1.8)) foreHair++; }
   const fringe = foreN > 0 && foreHair / foreN > .35;
   for (let i = 0; i < n468; i++) if (Wt[i] && along(i) > .74 && (fringe || tex[i] > Math.max(.2, cheekTex * 2.2))) Wt[i] = 0;
+  const col = lightColours(P, lm, N, Wt, r);
+  if (col && col.one && col.one.ch) {   // lit in blue or green only: red light says nothing about this face, so read the colour that's there
+    SK.Y = Float32Array.from({ length: W * H }, (_, i) => LIN[P.data[i * 4 + col.one.ch]]);
+    for (let i = 0; i < n468; i++) L[i] = boxMean(SK, lm[i].x * W, lm[i].y * H, r);
+  }
+  const Wt0 = Wt.slice();
   // shiny skin and stray hair: drop the brightest 3% and refit without the worst outliers
   const vals = [...L].filter((_, i) => Wt[i]).sort((a, b) => a - b), hot = vals[Math.floor(vals.length * .97)] || 1e9;
   for (let i = 0; i < n468; i++) if (L[i] > hot) Wt[i] = 0;
@@ -345,12 +398,20 @@ function portrait(P, lm) {
       kFill = back(q) ? 0 : q.k;
     }
   }
+  let two = null;
+  if (col && col.pair) {   // two colours: each light was separated by its colour, which beats guessing from brightness
+    const [p, q] = col.pair; Wt.set(Wt0);
+    key = { ...p.f, a: 0 }; edge = fillDir = null; kFill = 0; fit = (p.fit + q.fit) / 2;
+    two = { az: q.f.az, el: q.f.el, gel: q.gel, ratio: clamp(q.f.k * q.lum / Math.max(1e-9, p.f.k * p.lum), .02, 40) };
+    for (let i = 0; i < n468; i++) L[i] = p.pix * p.L[i] + q.pix * q.L[i];
+    key.k *= p.pix; two.k = q.f.k * q.pix;
+  }
   const shading = { az: key.az, el: key.el };
-  if (!edge && !kFill) {   // direction from red light, but the key-to-fill contrast from normal brightness (skin looks flatter in red)
+  if (!edge && !kFill && !col) {   // direction from red light, but the key-to-fill contrast from normal brightness (skin looks flatter in red)
     const Ly = new Float32Array(n468); for (let i = 0; i < n468; i++) Ly[i] = boxMean(P, lm[i].x * W, lm[i].y * H, r);
     const f = fitOne(N, Ly, Wt, key.az, key.el, key.wrap); if (f && f.k > 1e-6) key = { ...key, a: f.a * key.k / f.k };
   }
-  if (!edge && !fillDir) {
+  if (!edge && !fillDir && !two) {
     const fill2 = fitFill(N, L, Wt, key);
     if (fill2 && fill2.k2 > key.k * .12 && fill2.err < key.err * .85) fillDir = { az: fill2.az, el: fill2.el, k: fill2.k2 };
   }
@@ -390,12 +451,12 @@ function portrait(P, lm) {
     const l = dirOf(key.az, key.el), s = Math.max(0, (N[i][0] * l[0] + N[i][1] * l[1] + N[i][2] * l[2] + key.wrap) / (1 + key.wrap));
     (lm[i].x * W < box.cx ? rim.L : rim.R).push((v - key.a - key.k * s) / key.k);
   }
-  const rimL = rim.L.length ? median(rim.L) : 0, rimR = rim.R.length ? median(rim.R) : 0;
+  const rimL = rim.L.length && !two ? median(rim.L) : 0, rimR = rim.R.length && !two ? median(rim.R) : 0;
   // hair light: the top of the head against the hair at the temples
   const top = lm[10], hy = top.y * H - box.h * .08;
   const hairTop = boxMean(P, top.x * W, hy, box.w * .1), hairSide = (boxMean(P, box.x0 + box.w * .06, box.y0 + box.h * .12, box.w * .05) + boxMean(P, box.x1 - box.w * .06, box.y0 + box.h * .12, box.w * .05)) / 2;
   const bgNear = background(P, box);
-  const hairLight = hy > 2 && hairTop > hairSide * 2.2 && hairTop > key.a * 2 && Math.abs(Math.log2((hairTop + 1e-4) / (bgNear.nearY + 1e-4))) > 1;
+  const hairLight = !two && hy > 2 && hairTop > hairSide * 2.2 && hairTop > key.a * 2 && Math.abs(Math.log2((hairTop + 1e-4) / (bgNear.nearY + 1e-4))) > 1;
 
   // face turn and framing
   const mid = [0, 1, 2].map(k => (pts[234][k] + pts[454][k]) / 2), fwd = [0, 1, 2].map(k => pts[1][k] - mid[k]);
@@ -406,7 +467,8 @@ function portrait(P, lm) {
 
   let yy = 0, rr = 0; for (let i = 0; i < n468; i++) if (Wt[i]) { yy += boxMean(P, lm[i].x * W, lm[i].y * H, r); rr += L[i]; }
   const bg = bgNear, lit = (key.a + key.k) * yy / Math.max(1e-9, rr);
-  return { kind: "person", box, sharp: sh, key: { az: kAz, el: kEl, wrap: key.wrap, soft, mod, shape, size, via, shading, a: key.a, k: key.k },
+  const gel = col ? (col.pair ? col.pair[0].gel : col.one.gel) : "none", inks = col ? (col.pair ? col.pair.map(o => o.gel) : [gel]) : [];
+  return { kind: "person", box, sharp: sh, two, inks, key: { gel, az: kAz, el: kEl, wrap: key.wrap, soft, mod, shape, size, via, shading, a: key.a, k: key.k },
            fill: { ratio: Math.max(key.a + kFill * .8, 0) / key.k, dir: fillDir }, edge, how: "face", spots, keySpot, others, rimL, rimR, hairLight, turn, framing, cam, bg, bgRel: bg.Y / lit, lit,
            fringe, fit, marks: { lm, eyes } };
 }
@@ -551,7 +613,17 @@ function portraitSetup(m) {
   const el = clamp(k.el, m.how === "body" ? 35 : -35, 70), out = m.how === "body" ? 1.7 : 1;   // seen from above: keep the light high and out of the picture
   lights.push({ type: "light", role: "key", mod: k.mod, name: "Key", az: k.az, dist: dist * out, dh: dist * out * Math.tan(rad(el)) });
   const modName = { strip: "strip box", octa: "large round source, like an octabox", softbox: "softbox", dish: "beauty dish", standard: "small hard light (bare reflector)" }[k.mod];
-  lines.push(["Key", `${k.soft === "hard" ? "Hard" : k.soft[0].toUpperCase() + k.soft.slice(1)} light: ${modName}, ${sideWord(k.az)}, ${elevWord(k.el)}`]);
+  const gelled = g => g && g !== "none" ? `, ${GELS[g].label.split(" · ")[0].toLowerCase()} gel` : "";
+  if (k.gel && k.gel !== "none") lights[0].extra = { gel: k.gel };
+  if (m.two || (m.inks && m.inks.length)) lights[0].extra = { ...lights[0].extra, grid: true };   // keeps one colour from washing over the other, and off the backdrop
+  lines.push(["Key", `${k.soft === "hard" ? "Hard" : k.soft[0].toUpperCase() + k.soft.slice(1)} light: ${modName}, ${sideWord(k.az)}, ${elevWord(k.el)}${gelled(k.gel)}`, k.gel]);
+  if (m.two) {
+    const t = m.two, mod = k.mod === "standard" || k.mod === "dish" ? k.mod : "softbox", d2 = { standard: 2, dish: 1.1, softbox: 1.4 }[mod], st = Math.log2(t.ratio);
+    lights.push({ type: "light", role: "two", mod, name: "Second light", az: t.az, dist: d2, dh: d2 * Math.tan(rad(clamp(t.el, -35, 65))), ratio: t.ratio, extra: { grid: true, ...(t.gel !== "none" ? { gel: t.gel } : {}) } });
+    lines.push(["Second", `${sideWord(t.az)}, ${elevWord(t.el)}${gelled(t.gel) || ", white"}, ${Math.abs(st) < .3 ? "as strong as the key" : `${Math.abs(st).toFixed(1)} stops ${st < 0 ? "below" : "above"} the key`}`, t.gel]);
+    notes.push("The two lights were told apart by their colour. Gels are matched to the nearest standard colour.");
+    return finishPortrait(m, lights, lines, notes);
+  }
   // fill
   const fr = m.fill.ratio, stops = Math.log2(Math.max(1e-3, fr));
   if (fr < .045) lines.push(["Fill", "None: the shadow side falls off to near black"]);
@@ -608,10 +680,13 @@ function finishPortrait(m, lights, lines, notes) {
   else if (rel > .4) { paper = paperHex(m.bg, .55); if (sp > 1.9) bgLights = [{ at: [0, .5, -1.1], mod: "softbox", name: "Background", stops: -3 }]; }
   else if (rel > .1) { paper = paperHex(m.bg, .2); if (sp > 1.9) bgLights = [{ at: [0, .5, -1.1], mod: "softbox", name: "Background", stops: -4 }]; }
   else { paper = paperHex(m.bg, rel > .04 ? .05 : .012); if (sp > 2.4 && rel > .01) bgLights = [{ at: [0, .5, -1.1], mod: "standard", name: "Background", stops: -4.5 }]; }
+  // in a coloured picture a strongly coloured backdrop is grey paper with its own gelled light: dark grey, so the other colours don't show on it
+  const bgGel = m.inks && m.inks.length && rel > .015 && m.bg.chroma > .5 ? nearestGel(m.bg.lin) : "none";
+  if (bgGel !== "none") { paper = "#5a5a5a"; bgLights = [{ at: [0, .5, -1.1], mod: "softbox", name: "Background", stops: -2.5, gel: bgGel }]; }
   if (m.how === "body") bgLights = [];   // the surroundings are mostly floor: uneven light there isn't a background light
-  for (const b of bgLights) lights.push({ type: "light", role: "bg", mod: b.mod, name: b.name, az: 0, dist: 0, dh: 0, stops: b.stops, extra: { at: b.at, aim: "backdrop" } });
+  for (const b of bgLights) lights.push({ type: "light", role: "bg", mod: b.mod, name: b.name, az: 0, dist: 0, dh: 0, stops: b.stops, extra: { at: b.at, aim: "backdrop", ...(b.gel ? { gel: b.gel } : {}) } });
   const tone = rel > HIGHKEY ? "white, much brighter than the face (high key)" : `${rel > .4 ? "light" : rel > .1 ? "mid" : "dark"} ${colourName(m.bg)}`;
-  lines.push(["Background", `${tone[0].toUpperCase() + tone.slice(1)}${bgLights.length === 1 ? ", with a light on it behind the subject" : bgLights.length > 1 ? ", with its own lights" : rel <= .1 && m.bg.chroma <= .3 ? ", close to black" : ""}`]);
+  lines.push(["Background", `${tone[0].toUpperCase() + tone.slice(1)}${bgGel !== "none" ? `, from a ${GELS[bgGel].label.split(" · ")[0].toLowerCase()} gel on its own light` : bgLights.length === 1 ? ", with a light on it behind the subject" : bgLights.length > 1 ? ", with its own lights" : rel <= .1 && m.bg.chroma <= .3 ? ", close to black" : ""}`, bgGel]);
   if (m.keySpot) lines.push(["Catchlights", `${1 + m.others.length} in each eye${m.key.shape ? `; the key's is ${m.key.shape === "strip" ? "tall and thin" : m.key.shape === "rect" ? "square-ish" : "round"}` : ""}`]);
   if (m.manual) notes.push("You set the key light by hand."); else notes.push(HOW[m.how] || (k.via === "both" ? "The key's direction comes from the shading on the face and the catchlights in the eyes." : "No clear catchlights, so the key's direction comes from the shading on the face only."));
   if (Math.abs(m.turn) > 8 && m.how === "face") notes.push(`The face is turned ${Math.round(Math.abs(m.turn))}° to camera ${m.turn > 0 ? "right" : "left"}; the model is turned to match.`);
@@ -649,6 +724,8 @@ export function adjust(r, o) {
   if (o.soft) { m.key.soft = o.soft; m.key.mod = modFor(o.soft, null, null); }
   if (m.edge && Math.abs(m.key.az) <= 100) m.edge = null;
   if (o.az != null) m.fill = { ...m.fill, dir: null };
+  if (o.gel) m.key.gel = o.gel;
+  if (o.gel2 && m.two) m.two = { ...m.two, gel: o.gel2 };
   return { ...portraitSetup(m), measure: m, size: r.size, guess: r.guess };
 }
 export const readBackground = img => background(prep(img, 480), null);
@@ -718,5 +795,5 @@ export async function analyse(img, onStatus = () => {}, opt = {}) {
   if (m.fail) return { kind: m.kind, fail: m.fail, finderError, measure: m, size: [P.W, P.H] };
   const setup = m.kind === "person" ? portraitSetup(m) : productSetup(m);
   if (finderError && !lm) setup.notes.unshift("The face finder couldn't load (are you offline?), so this was read as a product.");
-  return { ...setup, measure: m, finderError, size: [P.W, P.H], guess: m.key ? { az: m.key.az, el: m.key.el, soft: m.key.soft } : null };
+  return { ...setup, measure: m, finderError, size: [P.W, P.H], guess: m.key ? { az: m.key.az, el: m.key.el, soft: m.key.soft, gel: m.key.gel || "none", gel2: m.two ? m.two.gel : null } : null };
 }
