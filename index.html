@@ -973,16 +973,16 @@ const SITE = {
   statement: "Keshav Reddy is a wildlife photographer and nature conservationist based in Hyderabad, who loves exploring new genres in photography.",
   about: "“Through my lens, I don’t just capture nature — I seek to protect its tomorrow.”",
   portrait: "photos/me.jpg",
-  services: ["Wildlife", "Street", "Product", "Model"], // each opens that genre in the gallery
+  services: ["Wildlife", "Street", "Product", "Portraits", "Events"], // each opens that genre in the gallery
   // Services section: what clients can book. "genre" is the gallery opened by the photos link, "topic" the
   // contact form topic picked by "Ask about this", and "ask" the first line it types into the message.
   offers: [
     { name: "Portraits & fashion", text: "Studio or outdoor portraits, model portfolios and fashion shoots.",
-      genre: "model", photos: "See portraits", topic: "A shoot", ask: "I’d like to ask about a portrait or fashion shoot." },
+      genre: "portraits", photos: "See portraits", topic: "A shoot", ask: "I’d like to ask about a portrait or fashion shoot." },
     { name: "Product & food", text: "Product, food and brand photos for shops, menus and campaigns.",
       genre: "product", photos: "See product photos", topic: "A shoot", ask: "I’d like to ask about a product or food shoot." },
     { name: "Events & live music", text: "Concerts, bands and other events.",
-      genre: "model", photos: "See stage photos", topic: "A shoot", ask: "I’d like to ask about photos for an event." },
+      genre: "events", photos: "See event photos", topic: "A shoot", ask: "I’d like to ask about photos for an event." },
     { name: "Wildlife prints & licensing", text: "Prints of my wildlife photos, and permission for magazines and brands to use them.",
       genre: "wildlife", photos: "See wildlife", topic: "Prints & licensing", ask: "I’d like to ask about a wildlife print or licence." },
   ],
@@ -1043,15 +1043,17 @@ const SITE = {
     ["product/08.jpg", "Blue Burst", 1200, 1800], ["product/02.jpg", "Royal Challenge", 1440, 1800],
     ["product/03.jpg", "On Ice", 1277, 1800], ["product/05.jpg", "Cold Grip", 1090, 1800],
   ] },
-  { id: "model", label: "Model", stagger: true, auto: [
-    ["model/04.jpg", "Showtime", 1521, 1800], ["model/17.jpg", "Tip of the Hat", 1010, 1800],
-    ["model/13.jpg", "Emerald Gown", 1279, 1800], ["model/01.jpg", "Main Stage", 1800, 941],
-    ["model/08.jpg", "Confetti", 1281, 1800], ["model/10.jpg", "Colours of Holi", 1200, 1800],
-    ["model/14.jpg", "Cowboy, in Profile", 1010, 1800], ["model/15.jpg", "Under the Brim", 1010, 1800],
-    ["model/12.jpg", "The Band", 1200, 1800], ["model/05.jpg", "Green Sequins", 1800, 1059],
-    ["model/06.jpg", "Backstage Strings", 1317, 1800], ["model/09.jpg", "Monochrome Chords", 1167, 1800],
-    ["model/03.jpg", "Red Smoke", 1280, 685], ["model/07.jpg", "Spotlight", 1267, 1800],
-    ["model/11.jpg", "Fan Moment", 1800, 1090], ["model/16.jpg", "Crimson", 1010, 1800],
+  { id: "portraits", label: "Portraits", stagger: true, auto: [
+    ["model/17.jpg", "Tip of the Hat", 1010, 1800], ["model/13.jpg", "Emerald Gown", 1279, 1800],
+    ["model/10.jpg", "Colours of Holi", 1200, 1800], ["model/14.jpg", "Cowboy, in Profile", 1010, 1800],
+    ["model/05.jpg", "Green Sequins", 1800, 1059], ["model/15.jpg", "Under the Brim", 1010, 1800],
+    ["model/12.jpg", "The Band", 1200, 1800], ["model/16.jpg", "Crimson", 1010, 1800],
+  ] },
+  { id: "events", label: "Events", stagger: true, auto: [
+    ["model/04.jpg", "Showtime", 1521, 1800], ["model/08.jpg", "Confetti", 1281, 1800],
+    ["model/06.jpg", "Backstage Strings", 1317, 1800], ["model/01.jpg", "Main Stage", 1800, 941],
+    ["model/09.jpg", "Monochrome Chords", 1167, 1800], ["model/03.jpg", "Red Smoke", 1280, 685],
+    ["model/07.jpg", "Spotlight", 1267, 1800], ["model/11.jpg", "Fan Moment", 1800, 1090],
     ["model/02.jpg", "Behind the Lens", 853, 1280],
   ] },
   ],
@@ -1486,7 +1488,9 @@ function selectGenre(id) {
   if (!genre || id === activeGenre || switching) return;
   activeGenre = id;
   genreBar.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.genre === id));
-  genreBar.querySelector(`[data-genre="${id}"]`).scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+  // Bring the tab to the middle of the bar. Only the bar scrolls: scrollIntoView would move the page too
+  const tab = genreBar.querySelector(`[data-genre="${id}"]`);
+  genreBar.scrollTo({ left: tab.offsetLeft + tab.offsetWidth / 2 - genreBar.clientWidth / 2, behavior: "smooth" });
   switching = true;
   gallery.classList.add("is-switching");
   setTimeout(() => {
@@ -1509,8 +1513,8 @@ renderGallery(GENRES[0]);
 
 // The genre tags in the About section, and the photo links in Services, jump to that genre in the gallery
 const openGenre = id => {
-  $("#work").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" });
-  selectGenre(id);
+  if (id !== activeGenre && !switching) selectGenre(id);  // also moves the page up to the first photo
+  else $("#work").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" });
 };
 $("#services").addEventListener("click", e => { const b = e.target.closest("button"); if (b) openGenre(b.dataset.genre); });
 $("#offer-list").addEventListener("click", e => { const b = e.target.closest(".offer-photos"); if (b) openGenre(SITE.offers[b.dataset.i].genre); });
