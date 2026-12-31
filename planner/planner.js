@@ -1415,9 +1415,8 @@ function R(name, az, dist, dh, surface = "white", size = 1) {
 }
 const PRESETS = {
   // people
-  loop:      { kind: "person", label: "Loop · classic portrait", tip: "Look for a small shadow from the nose falling towards the corner of the mouth, not touching the cheek shadow. Key about 30–45° to the side and a little above eye level.", bd: "#7d7d7b",
-               lights: () => [L("octa", "Key", -40, 1.35, .95, -1.6, { feather: 12 }), L("umbrella", "Fill", 30, 2.3, .1, -2.4),
-                              L("standard", "Background", 0, 0, 0, -4, { at: [0, .5, -1.1], aim: "backdrop" })] },
+  loop:      { kind: "person", label: "Loop · classic portrait", tip: "Look for a small shadow from the nose falling towards the corner of the mouth, not touching the cheek shadow. Key about 30–45° to the side and a little above eye level.", bd: "#c4c4c1",
+               lights: () => [L("octa", "Key", -40, 1.35, .95, -1.6, { feather: 12 }), L("umbrella", "Fill", 30, 2.3, .1, -2.4)] },
   rembrandt: { kind: "person", label: "Rembrandt · moody triangle", tip: "Look for a small triangle of light on the shadow-side cheek, under the eye. Key further round (about 60°) and higher, with little fill.", bd: "#3e3e3f",
                lights: () => [L("softbox", "Key", -65, 1.25, 1.0, -2.2), R("Fill card", 55, .9, -.1, "white", 1)] },
   butterfly: { kind: "person", label: "Butterfly · beauty", tip: "Look for a small butterfly-shaped shadow straight under the nose. Key centred above the camera, tilted down; the reflector under the chin lifts the eyes.", bd: "#9a9a98",
@@ -1503,18 +1502,18 @@ const PRESETS = {
                lights: () => [L("projector", "Sun", -50, 1.1, .7, -5, { gobo: "leaves", gsize: 1.3, gsoft: 30, zoom: 14, gel: "hcto" }), L("softbox", "Fill", 60, .9, .4, -5)] },
   windowprod:{ kind: "product", label: "Window sun · long shadows", tip: "Low sun through a window. Lower the light for longer shadows across the table.", bd: "#cfc4b4", lv: { Fill: -2.6 },
                lights: () => [L("projector", "Sun", -62, 1.2, .5, -5, { gobo: "window", gsize: .9, gsoft: 16, zoom: 14, gel: "hcto" }), L("softbox", "Fill", 60, .9, .4, -5)] },
-  watch:     { kind: "product", label: "Watch · soft top + bezel highlight", tip: "A soft gradient across the glass and a crisp line of light on the bezel. Move the top light until its reflection sits across the dial.", bd: "#5a6472", lv: { "Background glow": -1.2 },
-               lights: () => [L("octa", "Top", 10, .35, .75, -3.5), L("strip", "Edge left", -75, .6, .1, -4), L("standard", "Background glow", 0, 0, 0, -3, { at: [.9, .5, -.9], aim: "backdrop" })] },
-  sunglass:  { kind: "product", label: "Sunlit glass · colour on the table", tip: "One small, hard light low behind the bottle. The light bends through the glass and liquid and lands on the table in front as a coloured glow with bright curved lines. Lower the light to stretch it, or swap it for a softbox to blur it.", bd: "#d9cfc2", table: "marble", under: 1.1, rise: .17, lv: { Background: -.6 },
-               lights: () => [L("standard", "Sun", -157, 1.25, .75, -4.5), R("Front card", -48, .6, .12, "white", .7), L("umbrella", "Background", 0, 0, 0, -2, { at: [1.3, 1.5, -.8], aim: "backdrop" })] },
+  watch:     { kind: "product", label: "Watch · soft top + glow behind", tip: "A soft gradient across the glass, with a glow behind that shows the shape of the watch. Move the top light until its reflection sits across the dial. For a crisp line on the edge, add a strip box at one side.", bd: "#3a434f", lv: { "Background glow": -2.1 },
+               lights: () => [L("octa", "Top", 10, .35, .75, -3.5), L("standard", "Background glow", 0, 0, 0, -3, { at: [.9, .5, -.9], aim: "backdrop" })] },
+  sunglass:  { kind: "product", label: "Sunlit glass · colour on the table", tip: "One small, hard light low behind the bottle. The light bends through the glass and liquid and lands on the table in front as a coloured glow with bright curved lines. Lower the light to stretch it, or swap it for a softbox to blur it.", bd: "#f1e8dc", table: "marble", under: 1.1, rise: .17, lv: { Fill: -2.2 },
+               lights: () => [L("standard", "Sun", -157, 1.25, .75, -4.5), L("umbrella", "Fill", -42, 1.5, .5, -4)] },
   glass:     { kind: "product", under: 1.4, label: "Glass · backlit bottle", tip: "Bright glass edges and a glowing liquid. The light comes through the bottle from behind; strips at the sides draw the outline. It is kept a little dark on purpose, so the glow doesn't burn out.", bd: "#0b0b0c",
                lights: () => [L("softbox", "Backlight", 180, .65, .15, -4), L("strip", "Edge left", -110, .55, .1, -4), L("strip", "Edge right", 110, .55, .1, -4)] },
-  jewel:     { kind: "product", label: "Jewellery · sparkle", tip: "Small sharp sparkles in the stone and smooth bright metal. Add a white card above if you want more brightness in the metal.", bd: "#c9c8c6", table: "white", lv: { Sparkle: -.2 },
-               lights: () => [L("octa", "Big soft light", -30, .55, .7, -5), L("snoot", "Sparkle", 28, .8, .5, -5), L("standard", "Background glow", 0, 0, 0, -2.3 - 1.7 * Math.log2(PSCALE), { at: [.9, .6, -.9], aim: "backdrop" })] },
-  food:      { kind: "product", under: .15, lv: { Background: -1.3 }, label: "Food · window-style backlight", tip: "Backlight from behind and to the side makes food glisten and shows texture; the white card fills the front so it isn't dark.", bd: "#a08c74",
-               lights: () => [L("softbox", "Back light", 136, 1, .55, -3), R("Side fill", -50, .62, .12, "white", 1), L("umbrella", "Background", 0, 0, 0, -3, { at: [-1.3, 1.4, -.8], aim: "backdrop" })] },
-  clean:     { kind: "product", label: "Clean e-commerce · bright", tip: "Even, bright, shadowless light on white for online shops. A big top light, a white card in front to open the shadows, and a separate light that turns the background white.", bd: "#f8f8f6", table: "white",
-               lights: () => [L("octa", "Top", 0, .3, 1.0, -2.5), R("Front card", 30, .6, .05, "white", 1), L("umbrella", "Background", 0, 0, 0, 0, { at: [1.5, 1.5, -.7], aim: "backdrop" })] },
+  jewel:     { kind: "product", label: "Jewellery · sparkle", tip: "One small light makes sharp sparkles in the stones, and a bright background gives them something to mirror. For smoother metal, add a big soft light on the other side.", bd: "#c9c8c6", table: "white",
+               lights: () => [L("snoot", "Sparkle", 28, .8, .5, -5), L("standard", "Background glow", 0, 0, 0, -2.3 - 1.7 * Math.log2(PSCALE), { at: [.9, .6, -.9], aim: "backdrop" })] },
+  food:      { kind: "product", under: .15, lv: { Fill: -1.6 }, label: "Food · window-style backlight", tip: "Backlight from behind and to the side makes food glisten and shows texture; a weak umbrella in front keeps it from going dark.", bd: "#d2bfa4",
+               lights: () => [L("softbox", "Back light", 126, 1.1, .7, -3), L("umbrella", "Fill", -75, 1.4, .5, -4)] },
+  clean:     { kind: "product", label: "Clean e-commerce · bright", tip: "Even, bright, shadowless light on white for online shops. A big top light, and a separate light that turns the background white. Add a white card in front to open the shadows.", bd: "#f8f8f6", table: "white",
+               lights: () => [L("octa", "Top", 0, .5, .95, -2.5), L("umbrella", "Background", 0, 0, 0, 0, { at: [1.5, 1.5, -.7], aim: "backdrop" })] },
   dark:      { kind: "product", label: "Dramatic side light", tip: "One strong side light with a grid for dramatic falloff; a rim light from behind separates the product from black.", bd: "#0b0b0c",
                lights: () => [L("strip", "Side", -90, .6, .15, -4, { grid: true }), L("strip", "Rim", 150, .7, .2, -4)] },
 };
@@ -2233,8 +2232,8 @@ function renderSubjectInspector(root) {
     }
     seg(a, { label: "Table top", options: Object.entries(TABLES).map(([k, t]) => [k, t.label]), get: () => s.table, set: v => { s.table = v; applyTable(); envDirty = dirty = true; renderSubjectCard(); } });
     hint(a, s.type === "perfume" ? "Put a light behind the bottle: it shines through and throws colour on to the table. Small lights give crisp bright lines, big ones a soft glow. White and marble tables show it best; black acrylic shows the reflection instead."
-      : s.type === "watch" ? "A big soft light above gives the crystal a clean gradient; a small strip at the side picks out the bezel."
-      : s.type === "jewellery" ? "A big soft light keeps the metal smooth, and a small snoot adds sparkle to the stones. Stones mirror everything around them, so bright surroundings make them livelier."
+      : s.type === "watch" ? "A big soft light above gives the crystal a clean gradient. Add a small strip at the side if you want a crisp line along the edge of the case."
+      : s.type === "jewellery" ? "A small light makes the stones sparkle. Add a big soft light if you want smoother metal. Stones mirror everything around them, so bright surroundings make them livelier."
       : s.type === "custom" ? "Start from a preset that suits the material: Clean e-commerce for most things, Glass for bottles, Dramatic side light for texture."
       : "Light from behind and to the side brings out texture; a white card in front lifts the shadows.");
   }
@@ -2541,7 +2540,7 @@ async function buildFromRef() {
           const st = clamp(Math.log2(A.bgRel / B.bgRel) * .8, -2.5, 2.5);
           if (Math.abs(st) > .2) {
             if (bgs.length) bgs.forEach(d => d.stops = clamp(d.stops + st, HEADS[d.head].min, 0));
-            else { const c = new THREE.Color(state.backdrop.color); c.multiplyScalar(clamp(2 ** st, .25, 4)); state.backdrop.color = "#" + c.getHexString(); }
+            else { const c = new THREE.Color(state.backdrop.color); c.multiplyScalar(Math.min(clamp(2 ** st, .25, 4), .92 / Math.max(c.r, c.g, c.b, 1e-3))); state.backdrop.color = "#" + c.getHexString(); }
             moved = true;
           }
         }

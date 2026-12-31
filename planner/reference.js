@@ -662,13 +662,13 @@ function confidence(m) {
   return { level: c >= .78 ? "High" : c >= .5 ? "Medium" : "Low", why: why.slice(0, 2).join(", and ") };
 }
 const ABOVE = [2, 2.4, -1];   // one light high at the side, out of the picture, pointed at the backdrop
-/* Start with the one to three lights that shape the picture most. Whatever is left out is named, so it can be added by hand. */
-const MOST = 3;
+/* Start with the one or two lights that shape the picture most. Whatever is left out is named, so it can be added by hand. */
+const MOST = 2;
 function essentials(lights, notes) {
   const rank = l => l.role === "key" ? 100 : l.role === "two" ? 90 : l.role === "bg" ? (l.extra && l.extra.gel ? 85 : l.name === "Background" && l.stops > -3 ? 80 : 45)
     : l.role === "rim" ? 40 + 30 * (l.ratio || 0) : l.role === "fill" ? (l.type === "card" ? 30 : 35 + 60 * (l.ratio || 0)) : 25;
   const keep = new Set([...lights].sort((a, b) => rank(b) - rank(a)).slice(0, MOST)), out = lights.filter(l => !keep.has(l));
-  if (out.length) notes.unshift(`To keep it simple, this starts with the ${MOST} lights that matter most. The photo may also have: ${out.map(l => l.name.toLowerCase()).join(", ")}. Add more any time with “Add a light”.`);
+  if (out.length) notes.unshift(`To keep it simple, this starts with the two lights that matter most. The photo may also have: ${out.map(l => l.name.toLowerCase()).join(", ")}. Add more any time with “Add a light”.`);
   return lights.filter(l => keep.has(l));
 }
 function finishPortrait(m, lights, lines, notes) {
@@ -701,6 +701,11 @@ function finishPortrait(m, lights, lines, notes) {
   if (m.manual) notes.push("You set the key light by hand."); else notes.push(HOW[m.how] || (k.via === "both" ? "The key's direction comes from the shading on the face and the catchlights in the eyes." : "No clear catchlights, so the key's direction comes from the shading on the face only."));
   if (Math.abs(m.turn) > 8 && m.how === "face") notes.push(`The face is turned ${Math.round(Math.abs(m.turn))}° to camera ${m.turn > 0 ? "right" : "left"}; the model is turned to match.`);
   lights = essentials(lights, notes);
+  if (bgGel !== "none" && !lights.some(l => l.role === "bg")) {   // no light of its own: coloured paper, and the light of that colour spreads on to it
+    paper = paperHex(m.bg, .3);
+    const l = lights.find(l => l.extra && l.extra.gel === bgGel && l.mod !== "umbrella");
+    if (l) { l.mod = "umbrella"; notes.unshift(`The ${l.name.toLowerCase()} uses an umbrella, which spreads wide enough to colour the background too.`); }
+  }
   return { kind: "person", lights, lines, notes, backdrop: paper, turn: m.turn, pose: m.pose || "front", cam: m.cam, framing: m.framing, conf: confidence(m), summary: `Person · ${m.framing}${m.how === "profile" ? ", side-on" : ""}` };
 }
 function productSetup(m) {
