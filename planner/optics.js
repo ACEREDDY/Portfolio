@@ -52,6 +52,9 @@ swap("lights_physical_pars_fragment", "vec3 lightColor = rectAreaLight.color;", 
 		#ifdef USE_ENVMAP
 			lightColor *= 0.4;	// shiny things already mirror the light panels
 		#endif
+		#ifdef TABLE_TOP
+			return;	// the table mirrors the light panels themselves (glass.js)
+		#endif
 		#ifdef HAIR_SCATTER
 			lightColor *= 0.45;
 		#endif`);

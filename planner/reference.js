@@ -661,6 +661,16 @@ function confidence(m) {
   } else { c = m.how === "profile" ? .4 : .3; why.push("the face isn't visible"); }
   return { level: c >= .78 ? "High" : c >= .5 ? "Medium" : "Low", why: why.slice(0, 2).join(", and ") };
 }
+const ABOVE = [2, 2.4, -1];   // one light high at the side, out of the picture, pointed at the backdrop
+/* Start with the one to three lights that shape the picture most. Whatever is left out is named, so it can be added by hand. */
+const MOST = 3;
+function essentials(lights, notes) {
+  const rank = l => l.role === "key" ? 100 : l.role === "two" ? 90 : l.role === "bg" ? (l.extra && l.extra.gel ? 85 : l.name === "Background" && l.stops > -3 ? 80 : 45)
+    : l.role === "rim" ? 40 + 30 * (l.ratio || 0) : l.role === "fill" ? (l.type === "card" ? 30 : 35 + 60 * (l.ratio || 0)) : 25;
+  const keep = new Set([...lights].sort((a, b) => rank(b) - rank(a)).slice(0, MOST)), out = lights.filter(l => !keep.has(l));
+  if (out.length) notes.unshift(`To keep it simple, this starts with the ${MOST} lights that matter most. The photo may also have: ${out.map(l => l.name.toLowerCase()).join(", ")}. Add more any time with “Add a light”.`);
+  return lights.filter(l => keep.has(l));
+}
 function finishPortrait(m, lights, lines, notes) {
   const k = m.key;
   // rims and hair
@@ -675,8 +685,8 @@ function finishPortrait(m, lights, lines, notes) {
   // background
   const rel = m.bgRel, sp = m.bg.spot;
   let paper, bgLights = [];
-  if (rel > HIGHKEY) { paper = paperHex(m.bg, .85); bgLights = [{ at: [-1.5, 1.4, -1.6], mod: "softbox", name: "BG left", stops: -1.5 }, { at: [1.5, 1.4, -1.6], mod: "softbox", name: "BG right", stops: -1.5 }]; }
-  else if (rel > 1) { paper = paperHex(m.bg, .6, true); bgLights = [{ at: [-1.5, 1.6, -1.3], mod: "softbox", name: "BG left", stops: -3 }, { at: [1.5, 1.6, -1.3], mod: "softbox", name: "BG right", stops: -3 }]; }   // paler than spill from the key could make it
+  if (rel > HIGHKEY) { paper = paperHex(m.bg, .85); bgLights = [{ at: ABOVE, mod: "umbrella", name: "Background", stops: -.5 }]; }
+  else if (rel > 1) { paper = paperHex(m.bg, .6, true); bgLights = [{ at: ABOVE, mod: "umbrella", name: "Background", stops: -2 }]; }   // paler than spill from the key could make it
   else if (rel > .4) { paper = paperHex(m.bg, .55); if (sp > 1.9) bgLights = [{ at: [0, .5, -1.1], mod: "softbox", name: "Background", stops: -3 }]; }
   else if (rel > .1) { paper = paperHex(m.bg, .2); if (sp > 1.9) bgLights = [{ at: [0, .5, -1.1], mod: "softbox", name: "Background", stops: -4 }]; }
   else { paper = paperHex(m.bg, rel > .04 ? .05 : .012); if (sp > 2.4 && rel > .01) bgLights = [{ at: [0, .5, -1.1], mod: "standard", name: "Background", stops: -4.5 }]; }
@@ -686,10 +696,11 @@ function finishPortrait(m, lights, lines, notes) {
   if (m.how === "body") bgLights = [];   // the surroundings are mostly floor: uneven light there isn't a background light
   for (const b of bgLights) lights.push({ type: "light", role: "bg", mod: b.mod, name: b.name, az: 0, dist: 0, dh: 0, stops: b.stops, extra: { at: b.at, aim: "backdrop", ...(b.gel ? { gel: b.gel } : {}) } });
   const tone = rel > HIGHKEY ? "white, much brighter than the face (high key)" : `${rel > .4 ? "light" : rel > .1 ? "mid" : "dark"} ${colourName(m.bg)}`;
-  lines.push(["Background", `${tone[0].toUpperCase() + tone.slice(1)}${bgGel !== "none" ? `, from a ${GELS[bgGel].label.split(" · ")[0].toLowerCase()} gel on its own light` : bgLights.length === 1 ? ", with a light on it behind the subject" : bgLights.length > 1 ? ", with its own lights" : rel <= .1 && m.bg.chroma <= .3 ? ", close to black" : ""}`, bgGel]);
+  lines.push(["Background", `${tone[0].toUpperCase() + tone.slice(1)}${bgGel !== "none" ? `, from a ${GELS[bgGel].label.split(" · ")[0].toLowerCase()} gel on its own light` : bgLights.length ? ", with its own light" : rel <= .1 && m.bg.chroma <= .3 ? ", close to black" : ""}`, bgGel]);
   if (m.keySpot) lines.push(["Catchlights", `${1 + m.others.length} in each eye${m.key.shape ? `; the key's is ${m.key.shape === "strip" ? "tall and thin" : m.key.shape === "rect" ? "square-ish" : "round"}` : ""}`]);
   if (m.manual) notes.push("You set the key light by hand."); else notes.push(HOW[m.how] || (k.via === "both" ? "The key's direction comes from the shading on the face and the catchlights in the eyes." : "No clear catchlights, so the key's direction comes from the shading on the face only."));
   if (Math.abs(m.turn) > 8 && m.how === "face") notes.push(`The face is turned ${Math.round(Math.abs(m.turn))}° to camera ${m.turn > 0 ? "right" : "left"}; the model is turned to match.`);
+  lights = essentials(lights, notes);
   return { kind: "person", lights, lines, notes, backdrop: paper, turn: m.turn, pose: m.pose || "front", cam: m.cam, framing: m.framing, conf: confidence(m), summary: `Person · ${m.framing}${m.how === "profile" ? ", side-on" : ""}` };
 }
 function productSetup(m) {
@@ -713,7 +724,8 @@ function productSetup(m) {
   else if (m.dark) { paper = "#0b0b0c"; lines.push(["Background", "Black"]); }
   else { paper = paperHex(m.bg, .3); lines.push(["Background", `${m.bg.chroma > .18 ? "Coloured" : "Grey"}`]); }
   notes.push("Products have no face to read, so this setup comes from where the highlights and the brightest sides of the product are. Expect to fine-tune it.");
-  return { kind: "product", lights, lines, notes, backdrop: paper, cam: m.cam, conf: { level: "Low", why: "products vary too much in shape and shine to read exactly" }, summary: "Product" };
+  const kept = essentials(lights, notes);
+  return { kind: "product", lights: kept, lines, notes, backdrop: paper, cam: m.cam, conf: { level: "Low", why: "products vary too much in shape and shine to read exactly" }, summary: "Product" };
 }
 
 /* ---------- entry point ---------- */

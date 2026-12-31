@@ -250,7 +250,21 @@
   .shaper { margin: -6px 0 14px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
   .learn-hero { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 16px; border: 1px solid var(--line2); border-radius: 14px; background: var(--panel2); }
   .learn-hero b { font-size: 14.5px; display: block; margin-bottom: 3px; } .learn-hero p { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
-  .learn-hero .btn { flex: none; }
+  .learn-hero .btn { flex: none; } .learn-hero[hidden] { display: none; } .learn-hero + .learn-hero { margin-top: 10px; } #tourHero { margin-bottom: 14px; }
+  .subjects button.design { padding: 6px 6px 10px; gap: 7px; overflow: hidden; } .design img { width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #222; display: block; }
+  .subjects .back { grid-column: 1 / -1; flex-direction: row; justify-self: start; padding: 0 14px; background: none; border-radius: 999px; }
+  .designs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .designs button { border: 1px solid var(--line); border-radius: 9px; padding: 4px 4px 7px; font-size: 10.5px; line-height: 1.25; color: var(--muted); display: flex; flex-direction: column; gap: 5px; align-items: center; text-align: center; }
+  .designs button img { border-radius: 6px; } .designs button.on { border-color: var(--accent); color: var(--fg); } .designs button:hover { color: var(--fg); }
+  #tour { position: fixed; inset: 0; z-index: 40; pointer-events: none; } #tour.away { visibility: hidden; }
+  #tour .ring { position: fixed; border: 2px solid var(--accent); box-shadow: 0 0 0 9999px rgba(0,0,0,.5), 0 0 24px rgba(224,16,47,.55); transition: opacity .2s; }
+  #tour.clear .ring { box-shadow: 0 0 0 9999px rgba(0,0,0,.12), 0 0 24px rgba(224,16,47,.55); }
+  #tour .card { position: fixed; width: 316px; pointer-events: auto; background: var(--panel2); border: 1px solid var(--line2); border-radius: 14px; padding: 16px; box-shadow: 0 18px 50px rgba(0,0,0,.55); }
+  #tour .n { font: 500 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); display: flex; justify-content: space-between; align-items: center; } #tour .x { color: var(--muted); font-size: 13px; padding: 8px; margin: -8px; }
+  #tour .h { display: block; font-size: 16px; line-height: 1.3; margin: 8px 0 6px; } #tour p { font-size: 13px; line-height: 1.5; color: #c9c8c4; } #tour p b { color: var(--fg); }
+  #tour .task { display: flex; gap: 9px; align-items: center; margin-top: 11px; padding: 9px 11px; border-radius: 9px; background: rgba(255,255,255,.06); font-size: 12.5px; }
+  #tour .task i { width: 15px; height: 15px; border: 1.5px solid var(--muted); border-radius: 50%; flex: none; } #tour .ok .task { background: rgba(62,180,110,.18); } #tour .ok .task i { border-color: #3eb46e; background: #3eb46e; }
+  #tour .row { display: flex; gap: 8px; margin-top: 14px; justify-content: space-between; } #tour .row .btn { justify-content: center; } #tour .row.col { flex-direction: column; } #tour .row.col .btn { flex: none; height: 38px; }
+  @media (max-width: 900px) { #tour .card { width: calc(100vw - 20px); padding: 12px 14px; } #tour .h { font-size: 15px; margin: 4px 0 3px; } #tour p { font-size: 12.5px; line-height: 1.4; } #tour .task { margin-top: 8px; padding: 7px 10px; } #tour .row { margin-top: 10px; } }
   #dlgLearn h3 { font: 500 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin: 22px 0 10px; }
   #dlgLearn ol { list-style: none; counter-reset: s; display: grid; gap: 9px; }
   #dlgLearn ol li { counter-increment: s; padding-left: 32px; position: relative; font-size: 13px; line-height: 1.5; }
@@ -272,6 +286,9 @@
 
   /* Mobile: panels become a bottom sheet */
   #sheetTabs { display: none; }
+  #preset { min-width: 0; max-width: 230px; text-overflow: ellipsis; }
+  @media (max-width: 1300px) { header { gap: 10px; } .tb { min-width: 0; } #preset { flex: 0 1 190px; } #learn, #setups { font-size: 0; gap: 0; width: 34px; height: 32px; padding: 0; justify-content: center; flex: none; } #match, #export { flex: none; } }
+  @media (max-width: 1080px) { .title { font-size: 13px !important; } #match { font-size: 0; gap: 0; width: 34px; padding: 0; justify-content: center; } }
   @media (max-width: 900px) {
     :root { --top: 52px; }
     #app { grid-template-columns: 1fr; grid-template-rows: var(--top) minmax(0, 1fr) auto auto; }
@@ -325,7 +342,7 @@
   </header>
 
   <aside id="left">
-    <div class="sec" id="learnM" style="display:none; align-items:center; justify-content:space-between; gap:12px"><span>New to studio light?</span><button class="btn">Learn the basics</button></div>
+    <div class="sec" id="learnM" style="display:none; align-items:center; justify-content:space-between; gap:12px"><span>New to studio light?</span><button class="btn">Tour and basics</button></div>
     <div class="sec">
       <h3>Subject</h3>
       <div id="subjectCard"></div>
@@ -381,8 +398,9 @@
 <dialog id="dlgSubject" class="wide">
   <div class="hd"><h2>What are you shooting?</h2><button class="btn icon" data-close>✕</button></div>
   <div class="bd">
+    <div class="learn-hero" id="tourHero"><div><b>First time here?</b><p>A 3-minute tour points at each tool and lets you try it.</p></div><button class="btn primary" id="heroTour">Show me round</button></div>
     <div class="subjects" id="subjectGrid"></div>
-    <p class="hint" style="margin-top:14px">The model can be posed (standing, walking or seated). Products go on a table, and you can load your own. Change this any time from Subject.</p>
+    <p class="hint" style="margin-top:14px">The model can be posed (standing, walking or seated). Products go on a table. Each kind has six designs, or load your own. Change this any time from Subject.</p>
   </div>
 </dialog>
 
@@ -422,7 +440,8 @@
 <dialog id="dlgLearn" class="wide">
   <div class="hd"><h2>Learn</h2><button class="btn icon" data-close>✕</button></div>
   <div class="bd">
-    <div class="learn-hero"><div><b>New to studio light? Start here</b><p>Build a portrait one light at a time and watch what each change does. About 2 minutes. Your current setup comes back at the end.</p></div><button class="btn primary" id="startLesson">Start the lesson</button></div>
+    <div class="learn-hero"><div><b>1 · Take the tour</b><p>Points at each tool and lets you try it: presets, moving lights, power, camera and export. About 3 minutes.</p></div><button class="btn primary" id="startTour">Start the tour</button></div>
+    <div class="learn-hero"><div><b>2 · Learn to light a portrait</b><p>Build a portrait one light at a time and watch what each change does. About 2 minutes. Your current setup comes back at the end.</p></div><button class="btn primary" id="startLesson">Start the lesson</button></div>
     <h3>How to use the planner</h3>
     <ol>
       <li>Choose what you're shooting: a person, or a product on a table.</li>

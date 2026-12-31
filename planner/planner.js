@@ -11,6 +11,9 @@ import { GOBOS, goboTexture, goboThumb } from "./gobos.js";
 import { FACES, GAZES } from "./faces.js";
 import { GELS } from "./gels.js";
 import { HELP, SHAPERS, WORDS, LESSON } from "./learn.js";
+import { startTour, endTour } from "./tour.js";
+import { DESIGNS, shiny } from "./products.js";
+import { tableMaterial, setGrain, setFrame, drawMirror, drawSurroundings, setCaustics, stepCaustics } from "./glass.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 RectAreaLightUniformsLib.init();
@@ -224,16 +227,15 @@ const M = {
   steel:    new THREE.MeshStandardMaterial({ color: 0xdedede, metalness: 1, roughness: .16 }),
   gold:     new THREE.MeshStandardMaterial({ color: 0xe2b25c, metalness: 1, roughness: .14 }),
   glass:    new THREE.MeshPhysicalMaterial({ color: 0x0c0f11, roughness: .03, metalness: 0, clearcoat: 1, transparent: true, opacity: 1, depthWrite: false }),
-  perfume:  new THREE.MeshPhysicalMaterial({ color: 0xf0a860, roughness: .08, transmission: .7, thickness: .03, ior: 1.36, attenuationColor: new THREE.Color(0xc96a1b), attenuationDistance: .04 }),
-  diamond:  new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0, transmission: 1, thickness: .006, ior: 2.42, dispersion: 4 }),
   dial:     new THREE.MeshPhysicalMaterial({ color: 0x1d3c63, roughness: .3, metalness: .3, clearcoat: 1 }),
   ceramic:  new THREE.MeshPhysicalMaterial({ color: 0xf4f2ee, roughness: .25, clearcoat: .6 }),
-  table:    new THREE.MeshPhysicalMaterial({ color: 0x0b0b0c, roughness: .06, clearcoat: 1 }),
+  table:    tableMaterial(new THREE.MeshPhysicalMaterial({ color: 0x0b0b0c, roughness: .06 })),
 };
 // clear in the middle, solid at the edges: dark outlines in front of a bright background, bright ones in front of a dark background
 M.glass.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>",
   "diffuseColor.a = mix( 0.06, 0.97, pow( 1.0 - abs( dot( normal, normalize( vViewPosition ) ) ), 1.2 ) );\n#include <opaque_fragment>"); };
-const GLOSSY_MATS = [M.iris, M.steel, M.gold, M.glass, M.perfume, M.diamond, M.dial, M.ceramic, M.table, M.bun, M.tomato, M.cheese];
+const GLOSSY_MATS = [M.iris, M.steel, M.gold, M.glass, M.dial, M.ceramic, M.bun, M.tomato, M.cheese];
+M.crystal = M.glass;
 const SHARED_MATS = new Set([M.metalBlk, M.stand, M.rubber, M.velvet]);   // also used by the gear
 const TABLES = {
   black:  { label: "Black acrylic", color: "#0b0b0c", rough: .06, clear: 1 },
@@ -633,47 +635,18 @@ function lookAt() {
 const TY = .75;
 function buildTable(g) {
   const mk = maker(g);
-  mk.mesh(new RoundedBoxGeometry(1.1, .04, .7, 3, .008), M.table, 0, TY - .02, 0);
+  g.userData.top = mk.mesh(new RoundedBoxGeometry(1.1, .04, .7, 3, .008), M.table, 0, TY - .02, 0);
   for (const [x, z] of [[-.5, -.3], [.5, -.3], [-.5, .3], [.5, .3]]) mk.limb(V3(x, 0, z), V3(x, TY - .04, z), .014, .014, M.metalBlk, false);
   return mk;
 }
-function buildWatch() {
-  const g = new THREE.Group(), { mesh } = buildTable(g);
-  mesh(new THREE.CylinderGeometry(.03, .03, .05, 32), M.velvet, 0, TY + .03, -.03, m => m.rotation.z = Math.PI / 2);   // pillow
-  const cy = TY + .066;
-  mesh(new THREE.TorusGeometry(.036, .008, 12, 48), M.rubber, 0, cy - .005, -.018, m => m.rotation.y = Math.PI / 2);   // strap loop
-  const z0 = .022;
-  mesh(new THREE.CylinderGeometry(.021, .021, .012, 48), M.steel, 0, cy, z0, m => m.rotation.x = Math.PI / 2);         // case
-  mesh(new THREE.TorusGeometry(.0195, .0032, 12, 48), M.steel, 0, cy, z0 + .006);                                     // bezel
-  mesh(new THREE.CircleGeometry(.0172, 48), M.dial, 0, cy, z0 + .0062);
-  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; mesh(new THREE.BoxGeometry(.0012, i % 3 ? .0025 : .004, .0006), M.steel, Math.sin(a) * .0145, cy + Math.cos(a) * .0145, z0 + .0066, m => m.rotation.z = -a); }
-  mesh(new THREE.BoxGeometry(.0014, .012, .0006), M.steel, .003, cy + .004, z0 + .007, m => m.rotation.z = -.6);
-  mesh(new THREE.BoxGeometry(.0012, .015, .0006), M.steel, -.004, cy + .006, z0 + .0074, m => m.rotation.z = .7);
-  mesh(new THREE.CircleGeometry(.0175, 48), M.glass, 0, cy, z0 + .0085, m => m.castShadow = false);                 // crystal
-  mesh(new THREE.CylinderGeometry(.0035, .0035, .005, 16), M.steel, .0235, cy, z0, m => m.rotation.z = Math.PI / 2);  // crown
-  g.userData.aim = V3(0, cy, z0);
-  return g;
-}
-function buildPerfume() {
-  const g = new THREE.Group(), { mesh } = buildTable(g);
-  const h = .09;
-  mesh(new RoundedBoxGeometry(.072, h, .036, 4, .008), M.glass, 0, TY + h / 2 + .001, 0);
-  mesh(new RoundedBoxGeometry(.062, h * .72, .027, 4, .006), M.perfume, 0, TY + h * .38 + .006, 0, m => m.castShadow = false);
-  mesh(new THREE.CylinderGeometry(.011, .011, .012, 32), M.gold, 0, TY + h + .007, 0);
-  mesh(new RoundedBoxGeometry(.034, .034, .034, 3, .004), M.gold, 0, TY + h + .03, 0);
-  g.userData.aim = V3(0, TY + .06, 0);
-  return g;
-}
-function buildJewellery() {
-  const g = new THREE.Group(), { mesh } = buildTable(g);
-  mesh(new RoundedBoxGeometry(.09, .03, .06, 3, .006), M.velvet, 0, TY + .015, 0);
-  const cy = TY + .03 + .0105;
-  mesh(new THREE.TorusGeometry(.0105, .0017, 24, 96), M.gold, 0, cy, 0);
-  const top = cy + .0105 + .0012;
-  mesh(new THREE.CylinderGeometry(.0026, .0046, .0016, 8), M.diamond, 0, top + .004, 0);
-  mesh(new THREE.ConeGeometry(.0046, .0042, 8), M.diamond, 0, top + .0011, 0, m => m.rotation.x = Math.PI);
-  for (const s of [-1, 1]) mesh(new THREE.SphereGeometry(.0032, 32, 24), M.diamond, s * .03, TY + .033, .012);
-  g.userData.aim = V3(0, cy + .003, 0);
+/* one of the designs in products.js, standing on the table */
+const LEGACY = {};
+const designOf = (type, v) => DESIGNS[type] && (DESIGNS[type][v] || DESIGNS[type].classic);
+function buildDesign(type, v) {
+  const d = designOf(type, v); if (!d.build) return LEGACY[type]();
+  const g = new THREE.Group(); buildTable(g);
+  const on = new THREE.Group(); on.position.y = TY; g.add(on);
+  g.userData.aim = d.build({ ...maker(on), group: on }, M).add(V3(0, TY, 0));
   return g;
 }
 function buildFood() {
@@ -807,17 +780,21 @@ function buildCustom() {
   return g;
 }
 
+LEGACY.food = buildFood;
 const SUBJECTS = {
   model:     { label: "Female model",   kind: "person",  build: () => buildModel("female"), preset: "loop",
                cam: { focal: 85, x: 0, y: 1.6, z: 2.1, tilt: -.12, format: "4:5" } },
   male:      { label: "Male model",     kind: "person",  build: () => buildModel("male"), preset: "loop",
                cam: { focal: 85, x: 0, y: 1.66, z: 2.15, tilt: -.12, format: "4:5" } },
-  watch:     { label: "Watch",          kind: "product", build: buildWatch,     table: "black", preset: "watch", cam: { focal: 100, x: 0, y: .84, z: .5,  tilt: 0, format: "1:1" } },
-  perfume:   { label: "Perfume bottle", kind: "product", build: buildPerfume,   table: "black", preset: "glass", cam: { focal: 100, x: 0, y: .83, z: .62, tilt: .005, format: "4:5" } },
-  jewellery: { label: "Jewellery",      kind: "product", build: buildJewellery, table: "black", preset: "jewel", cam: { focal: 100, x: 0, y: .83, z: .16, tilt: 0, format: "1:1" } },
-  food:      { label: "Food",           kind: "product", build: buildFood,      table: "wood",  preset: "food",  cam: { focal: 85, x: 0, y: 1.32, z: .82, tilt: 0, format: "4:5" } },
+  watch:     { label: "Watch",          kind: "product", build: v => buildDesign("watch", v),     table: "black", preset: "watch", cam: { focal: 100, x: 0, y: .85, z: .36,  tilt: 0, format: "1:1" } },
+  perfume:   { label: "Perfume bottle", kind: "product", build: v => buildDesign("perfume", v),   table: "white", preset: "sunglass", cam: { focal: 100, x: 0, y: .83, z: .62, tilt: .005, format: "4:5" } },
+  jewellery: { label: "Jewellery",      kind: "product", build: v => buildDesign("jewellery", v), table: "black", preset: "jewel", cam: { focal: 100, x: 0, y: .83, z: .16, tilt: 0, format: "1:1" } },
+  food:      { label: "Food",           kind: "product", build: v => buildDesign("food", v),      table: "wood",  preset: "food",  cam: { focal: 85, x: 0, y: 1.32, z: .82, tilt: 0, format: "4:5" } },
   custom:    { label: "Your own product", kind: "product", build: buildCustom, table: "white", preset: "clean", cam: { focal: 100, x: 0, y: .82, z: .96, tilt: 0, format: "4:5" } },
 };
+// the camera, table and starting light of a product: the design's own, or its category's
+const setupOf = (type, v) => { const S = SUBJECTS[type], d = designOf(type, v) || {}; return { ...S, ...d, table: d.table || S.table, preset: d.preset || S.preset, cam: { ...S.cam, ...d.cam }, k: d.k || 1 }; };
+const subjectName = s => s.type === "custom" && s.custom ? s.custom.name : (designOf(s.type, s.variant) || SUBJECTS[s.type]).label;
 const kindOf = t => (SUBJECTS[t] || SUBJECTS.model).kind;
 let subject = null;
 
@@ -1254,9 +1231,22 @@ function updateLighting() {
   bounce *= 1 - clamp(neg, 0, .6);
   hemi.intensity = state.backdrop.spill * c.t + bounce;   // room light (only while the shutter is open) + flash bouncing off the walls
   renderer.toneMappingExposure = Math.PI * c.iso / (250 * c.N * c.N);
+  throwLight(list);
   lastMeter = meter();
   updateMeterUI();
   dirty = true; envDirty = true;
+}
+
+// the light each flash sends through a glass bottle on to the table (glass.js works out where it lands)
+function throwLight(list) {
+  const b = subject && subject.userData.bottle; if (!b) { setCaustics(null); return; }
+  const P = aimPoint();
+  setCaustics(b, list.filter(f => f.out.I > 0 && f.d.aim !== "backdrop").map(f => {
+    const S = spec(f.d), q = f.root.quaternion, dir = f.aim.clone().sub(f.root.position), D = f.root.position.distanceTo(P), soft = S.soft;
+    dir.normalize();
+    const pr = S.geom === "projector", hw = pr ? .006 : S.w / 2, hh = pr ? .006 : S.h / 2, I = f.out.I * (1 - blocked(f, P));
+    return { pos: f.root.position.clone(), ax: V3(hw, 0, 0).applyQuaternion(q), ay: V3(0, hh, 0).applyQuaternion(q), dir, half: f.out.half, pen: Math.max(.05, f.out.pen), I, color: f.out.color, disc: !soft || S.round, w: I / (D * D) };
+  }).filter(l => l.w > 0));
 }
 
 // Flash meter at the subject, dome pointed at the camera
@@ -1290,7 +1280,8 @@ const fOf = (H, d) => { if (d && d.aim === "backdrop") return "on backdrop"; if 
 /* Catchlights and reflections: a cube map of the studio seen from the subject, used by glossy surfaces only */
 const cubeFull = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType });
 const cubeCamF = new THREE.CubeCamera(.02, 40, cubeFull);
-GLOSSY_MATS.forEach(m => { m.envMap = cubeFull.texture; m.envMapIntensity = 1; });
+const mirrorStudio = () => { for (const m of [...GLOSSY_MATS, ...shiny]) if (m.envMap !== cubeFull.texture) { m.envMap = cubeFull.texture; m.envMapIntensity = 1; m.needsUpdate = true; } };
+mirrorStudio();
 let lastEnv = 0;
 const tinyRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
 function updateEnv() {
@@ -1301,33 +1292,55 @@ function updateEnv() {
     const old = renderer.getRenderTarget();
     renderer.shadowMap.needsUpdate = true; renderer.setRenderTarget(tinyRT); renderer.render(scene, photoCam); renderer.setRenderTarget(old);
   }
-  subject.visible = false; rig.visible = false;
-  cubeCamF.position.copy(aimPoint()); cubeCamF.update(renderer, scene);
-  subject.visible = true; rig.visible = true;
+  const P = aimPoint(), top = subject.userData.top, hide = top ? subject.children.filter(o => o !== top) : [subject];   // a product also mirrors the table it stands on
+  hide.forEach(o => o.visible = false); rig.visible = false;
+  if (top) { stepCaustics(renderer, 4); }
+  if (subject.userData.optical) drawSurroundings(renderer, scene, P);
+  cubeCamF.position.copy(P); cubeCamF.update(renderer, scene);
+  hide.forEach(o => o.visible = true); rig.visible = true;
   mainPic.reset(); shotPic.reset(); redraw = true;
 }
 
 /* =========================================================================
    Applying state to the scene
    ========================================================================= */
-function setSubject(type) {
-  if (subject) { scene.remove(subject); subject.traverse(o => o.geometry && o.geometry !== HEAD_GEO && !o.userData.keepGeo && o.geometry.dispose()); }
-  subject = SUBJECTS[type].build();
+function setSubject(type, variant) {
+  if (subject) { scene.remove(subject); subject.traverse(o => o.geometry && o.geometry !== HEAD_GEO && !o.userData.keepGeo && o.geometry.dispose() || o.isInstancedMesh && o.dispose()); }
+  subject = SUBJECTS[type].build(variant); mirrorStudio();
   subject.traverse(o => {
     if (!o.isMesh) return;
     if (!o.isSkinnedMesh) o.userData.pick = { kind: "subject" };
+    if (o.userData.glass) subject.userData.bottle = o;
+    if (o.material.isShaderMaterial) { subject.userData.optical = true; return; }
     for (const m of [].concat(o.material)) if (m && !SHARED_MATS.has(m) && !(m.defines && "SUBJECT" in m.defines)) { markSubject(m, m === M.skin ? "SKIN" : m === M.hair ? "HAIR" : ""); m.needsUpdate = true; }
   });
   scene.add(subject); castV++;
-  subject.userData.type = type;
+  subject.userData.type = type; subject.userData.variant = variant; envDirty = true;
+}
+const grains = {};
+function grainOf(k) {   // wood grain and marble veins, drawn once
+  if (k !== "wood" && k !== "marble") return null;
+  if (grains[k]) return grains[k];
+  const c = document.createElement("canvas"); c.width = 1536; c.height = 1024; const g = c.getContext("2d"); let q = 9; const r = () => (q = q * 16807 % 2147483647) / 2147483647;
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  if (k === "wood") for (let p = 0; p < 7; p++) {   // seven boards, each with its own tone and grain
+    const y0 = p * 147, sh = .8 + r() * .2; g.save(); g.beginPath(); g.rect(0, y0, c.width, 146); g.clip(); g.fillStyle = `rgb(${255 * sh | 0},${250 * sh | 0},${244 * sh | 0})`; g.fillRect(0, y0, c.width, 147);
+    const ph = r() * 9, f = .002 + r() * .003;
+    for (let i = 0; i < 130; i++) { const y = y0 - 10 + i * 1.3 + r() * 2; g.strokeStyle = `rgba(48,24,8,${.05 + r() * .22})`; g.lineWidth = .6 + r() * 1.8; g.beginPath(); for (let x = 0; x <= c.width; x += 32) g.lineTo(x, y + Math.sin(x * f + ph) * 9 + Math.sin(x * f * 2.7 + ph + i * .03) * 4); g.stroke(); }
+    g.restore(); g.fillStyle = "rgba(20,10,4,.85)"; g.fillRect(0, y0 + 145, c.width, 2);
+  } else {
+    for (let i = 0; i < 60; i++) { const x = r() * c.width, y = r() * c.height, s = 80 + r() * 240, d = g.createRadialGradient(x, y, 0, x, y, s); d.addColorStop(0, `rgba(120,124,132,${r() * .12})`); d.addColorStop(1, "rgba(120,124,132,0)"); g.fillStyle = d; g.fillRect(x - s, y - s, 2 * s, 2 * s); }
+    for (let i = 0; i < 26; i++) { let x = r() * c.width, y = r() * c.height, a = .5 + r() * .5; const w = r() ** 3 * 5 + .6; for (let j = 0; j < 70; j++) { a += (r() - .5) * .5; a += (.7 - a) * .06; const nx = x + Math.cos(a) * 16, ny = y + Math.sin(a) * 16; g.strokeStyle = `rgba(92,94,102,${.12 + r() * .3})`; g.lineWidth = w * (.4 + r()); g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); x = nx; y = ny; } }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return grains[k] = t;
 }
 function applyTable() {
   const t = TABLES[state.subject.table] || TABLES.black;
-  M.table.color.set(t.color); M.table.roughness = t.rough; M.table.clearcoat = t.clear;
+  M.table.color.set(t.color); M.table.roughness = t.rough; setGrain(grainOf(state.subject.table));
 }
 
 function syncScene() {
-  if (!subject || subject.userData.type !== state.subject.type) setSubject(state.subject.type);
+  if (!subject || subject.userData.type !== state.subject.type || (subject.userData.variant || "classic") !== (state.subject.variant || "classic")) setSubject(state.subject.type, state.subject.variant);
   if (kindOf(state.subject.type) === "person" && subject.userData.pose !== (state.subject.pose || "front")) { subject.rotation.y = 0; applyPose(subject, state.subject.pose || "front"); castV++; envDirty = true; }
   subject.rotation.y = rad(state.subject.turn);
   subject.updateMatrixWorld();
@@ -1403,7 +1416,7 @@ function R(name, az, dist, dh, surface = "white", size = 1) {
 const PRESETS = {
   // people
   loop:      { kind: "person", label: "Loop · classic portrait", tip: "Look for a small shadow from the nose falling towards the corner of the mouth, not touching the cheek shadow. Key about 30–45° to the side and a little above eye level.", bd: "#7d7d7b",
-               lights: () => [L("octa", "Key", -40, 1.35, .95, -1.6, { feather: 12 }), L("umbrella", "Fill", 30, 2.3, .1, -2.4), L("strip", "Hair", 135, .9, 1.3, -3.6),
+               lights: () => [L("octa", "Key", -40, 1.35, .95, -1.6, { feather: 12 }), L("umbrella", "Fill", 30, 2.3, .1, -2.4),
                               L("standard", "Background", 0, 0, 0, -4, { at: [0, .5, -1.1], aim: "backdrop" })] },
   rembrandt: { kind: "person", label: "Rembrandt · moody triangle", tip: "Look for a small triangle of light on the shadow-side cheek, under the eye. Key further round (about 60°) and higher, with little fill.", bd: "#3e3e3f",
                lights: () => [L("softbox", "Key", -65, 1.25, 1.0, -2.2), R("Fill card", 55, .9, -.1, "white", 1)] },
@@ -1490,17 +1503,18 @@ const PRESETS = {
                lights: () => [L("projector", "Sun", -50, 1.1, .7, -5, { gobo: "leaves", gsize: 1.3, gsoft: 30, zoom: 14, gel: "hcto" }), L("softbox", "Fill", 60, .9, .4, -5)] },
   windowprod:{ kind: "product", label: "Window sun · long shadows", tip: "Low sun through a window. Lower the light for longer shadows across the table.", bd: "#cfc4b4", lv: { Fill: -2.6 },
                lights: () => [L("projector", "Sun", -62, 1.2, .5, -5, { gobo: "window", gsize: .9, gsoft: 16, zoom: 14, gel: "hcto" }), L("softbox", "Fill", 60, .9, .4, -5)] },
-  watch:     { kind: "product", label: "Watch · soft top + bezel highlight", tip: "A soft gradient across the glass and a crisp line of light on the bezel. Move the top light until its reflection sits across the dial.", bd: "#0b0b0c",
-               lights: () => [L("octa", "Top", 10, .35, .75, -3.5), L("strip", "Edge left", -75, .6, .1, -4), R("Silver card", 60, .35, .02, "silver", .5)] },
+  watch:     { kind: "product", label: "Watch · soft top + bezel highlight", tip: "A soft gradient across the glass and a crisp line of light on the bezel. Move the top light until its reflection sits across the dial.", bd: "#5a6472", lv: { "Background glow": -1.2 },
+               lights: () => [L("octa", "Top", 10, .35, .75, -3.5), L("strip", "Edge left", -75, .6, .1, -4), L("standard", "Background glow", 0, 0, 0, -3, { at: [.9, .5, -.9], aim: "backdrop" })] },
+  sunglass:  { kind: "product", label: "Sunlit glass · colour on the table", tip: "One small, hard light low behind the bottle. The light bends through the glass and liquid and lands on the table in front as a coloured glow with bright curved lines. Lower the light to stretch it, or swap it for a softbox to blur it.", bd: "#d9cfc2", table: "marble", under: 1.1, rise: .17, lv: { Background: -.6 },
+               lights: () => [L("standard", "Sun", -157, 1.25, .75, -4.5), R("Front card", -48, .6, .12, "white", .7), L("umbrella", "Background", 0, 0, 0, -2, { at: [1.3, 1.5, -.8], aim: "backdrop" })] },
   glass:     { kind: "product", under: 1.4, label: "Glass · backlit bottle", tip: "Bright glass edges and a glowing liquid. The light comes through the bottle from behind; strips at the sides draw the outline. It is kept a little dark on purpose, so the glow doesn't burn out.", bd: "#0b0b0c",
                lights: () => [L("softbox", "Backlight", 180, .65, .15, -4), L("strip", "Edge left", -110, .55, .1, -4), L("strip", "Edge right", 110, .55, .1, -4)] },
-  jewel:     { kind: "product", label: "Jewellery · sparkle", tip: "Small sharp sparkles in the stone and smooth bright metal. The white card gives the gold something bright to reflect.", bd: "#0b0b0c",
-               lights: () => [L("softbox", "Left", -50, .5, .3, -4), L("softbox", "Right", 50, .5, .3, -4.3), L("snoot", "Sparkle", 15, .35, .45, -4), R("Top card", 180, .25, .35, "white", .7)] },
-  food:      { kind: "product", under: .8, label: "Food · window-style backlight", tip: "Backlight from behind and to the side makes food glisten and shows texture; the white card fills the front so it isn't dark.", bd: "#2a2622",
-               lights: () => [L("softbox", "Back light", 150, .9, .45, -3), R("Side fill", 75, .5, .05, "white", .6)] },
-  clean:     { kind: "product", label: "Clean e-commerce · bright", tip: "Even, bright, shadowless light on white for online shops. Top light plus two side strips, and a separate light that turns the background white.", bd: "#f8f8f6", table: "white",
-               lights: () => [L("octa", "Top", 0, .3, 1.0, -2.5), L("strip", "Left", -80, .8, .2, -3), L("strip", "Right", 80, .8, .2, -3),
-                              L("umbrella", "Background", 0, 0, 0, 0, { at: [1.5, 1.5, -.7], aim: "backdrop" }), L("umbrella", "Background 2", 0, 0, 0, 0, { at: [-1.5, 1.5, -.7], aim: "backdrop" })] },
+  jewel:     { kind: "product", label: "Jewellery · sparkle", tip: "Small sharp sparkles in the stone and smooth bright metal. Add a white card above if you want more brightness in the metal.", bd: "#c9c8c6", table: "white", lv: { Sparkle: -.2 },
+               lights: () => [L("octa", "Big soft light", -30, .55, .7, -5), L("snoot", "Sparkle", 28, .8, .5, -5), L("standard", "Background glow", 0, 0, 0, -2.3 - 1.7 * Math.log2(PSCALE), { at: [.9, .6, -.9], aim: "backdrop" })] },
+  food:      { kind: "product", under: .15, lv: { Background: -1.3 }, label: "Food · window-style backlight", tip: "Backlight from behind and to the side makes food glisten and shows texture; the white card fills the front so it isn't dark.", bd: "#a08c74",
+               lights: () => [L("softbox", "Back light", 136, 1, .55, -3), R("Side fill", -50, .62, .12, "white", 1), L("umbrella", "Background", 0, 0, 0, -3, { at: [-1.3, 1.4, -.8], aim: "backdrop" })] },
+  clean:     { kind: "product", label: "Clean e-commerce · bright", tip: "Even, bright, shadowless light on white for online shops. A big top light, a white card in front to open the shadows, and a separate light that turns the background white.", bd: "#f8f8f6", table: "white",
+               lights: () => [L("octa", "Top", 0, .3, 1.0, -2.5), R("Front card", 30, .6, .05, "white", 1), L("umbrella", "Background", 0, 0, 0, 0, { at: [1.5, 1.5, -.7], aim: "backdrop" })] },
   dark:      { kind: "product", label: "Dramatic side light", tip: "One strong side light with a grid for dramatic falloff; a rim light from behind separates the product from black.", bd: "#0b0b0c",
                lights: () => [L("strip", "Side", -90, .6, .15, -4, { grid: true }), L("strip", "Rim", 150, .7, .2, -4)] },
 };
@@ -1513,10 +1527,11 @@ function applyPreset(id, quiet) {
   const p = PRESETS[id]; if (!p) return;
   const was = PRESETS[state.preset];
   if (p.table) state.subject.table = p.table;
-  else if (was && was.table && state.subject.table === was.table) state.subject.table = (SUBJECTS[state.subject.type] || {}).table || "black";
+  else if (was && was.table && state.subject.table === was.table) state.subject.table = setupOf(state.subject.type, state.subject.variant).table || "black";
   state.backdrop.color = p.bd;
   syncScene();
-  PSCALE = state.subject.type === "custom" ? clamp(customH() / .12, 1, 8) ** .75 : 1;
+  PSCALE = state.subject.type === "custom" ? clamp(customH() / .12, 1, 8) ** .75 : setupOf(state.subject.type, state.subject.variant).k;
+  const PK = PSCALE;
   try { state.lights = p.lights(); } finally { PSCALE = 1; }
   state.preset = id;
   solo = null;
@@ -1529,6 +1544,7 @@ function applyPreset(id, quiet) {
   }
   matchExposure();
   if (p.under) { state.camera.N = nearestStop(clamp(state.camera.N * 2 ** (p.under / 2), 1.4, 22)); updateLighting(); }   // hold back a little to keep bright tops from burning out
+  if (p.rise) { state.camera.y = setupOf(state.subject.type, state.subject.variant).cam.y + p.rise * PK; syncScene(); }   // look down a little, to see the table
   if (p.cam) { Object.assign(state.camera, p.cam); updateLighting(); }
   select(null);
   commit(); renderPanels();
@@ -1547,31 +1563,48 @@ function matchExposure() {
 /* =========================================================================
    Choosing what to shoot
    ========================================================================= */
-function chooseSubject(type) {
-  const S = SUBJECTS[type];
-  state.subject = { type, turn: 0, pose: state.subject.pose || "front", face: state.subject.face, gaze: state.subject.gaze, skin: state.subject.skin || S.skin || "#b07a5a", cloth: state.subject.cloth || "#8e8a84", table: S.table || state.subject.table || "black", custom: state.subject.custom };
+function chooseSubject(type, variant) {
+  const S = setupOf(type, variant);
+  state.subject = { type, variant: DESIGNS[type] && DESIGNS[type][variant] ? variant : undefined, turn: 0, pose: state.subject.pose || "front", face: state.subject.face, gaze: state.subject.gaze, skin: state.subject.skin || S.skin || "#b07a5a", cloth: state.subject.cloth || "#8e8a84", table: S.table || state.subject.table || "black", custom: state.subject.custom };
   state.camera = { ...state.camera, ...(type === "custom" ? customCam() : S.cam) };
   populatePresets();
   syncScene();
   applyPreset(S.preset, true);   // every subject starts from the lighting that suits it
   if ($("#dlgSubject").open) $("#dlgSubject").close();
   focusView();
-  toast(S.label);
+  toast(subjectName(state.subject));
 }
-function renderSubjectGrid() {
-  const cur = state.subject.type;
-  const btn = ([k, s]) => `<button data-s="${k}" class="${k === cur ? "on" : ""}">${icon(k)}${s.label}</button>`;
-  $("#subjectGrid").innerHTML = `<h4>People</h4>` + Object.entries(SUBJECTS).filter(([, s]) => s.kind === "person").map(btn).join("") +
+const thumbOf = (type, v) => `thumbs/${type}-${v}.webp`;
+const designCards = (type, cur) => Object.entries(DESIGNS[type]).map(([k, d]) => `<button data-d="${k}" class="design${k === cur ? " on" : ""}"><img src="${thumbOf(type, k)}" alt="" width="240" height="240" loading="lazy">${d.label}</button>`).join("");
+function renderSubjectGrid(type) {
+  const cur = state.subject.type, el = $("#subjectGrid"), h = $("#dlgSubject h2");
+  $("#tourHero").hidden = !!type;
+  if (type) {   // second level: the designs of one kind of product
+    h.textContent = { watch: "Which watch?", perfume: "Which bottle?", jewellery: "Which piece?", food: "Which dish?" }[type];
+    el.innerHTML = `<button class="btn back">‹ All subjects</button>` + designCards(type, type === cur ? state.subject.variant || "classic" : null);
+    el.querySelector(".back").onclick = () => renderSubjectGrid();
+    el.querySelectorAll("[data-d]").forEach(b => b.onclick = () => chooseSubject(type, b.dataset.d));
+    $("#dlgSubject").scrollTop = 0; return;
+  }
+  h.textContent = "What are you shooting?";
+  const btn = ([k, s]) => `<button data-s="${k}" class="${k === cur ? "on" : ""}${DESIGNS[k] ? " design" : ""}">${DESIGNS[k] ? `<img src="${thumbOf(k, { watch: "diver", perfume: "rose", jewellery: "emerald", food: "donuts" }[k])}" alt="" width="240" height="240">` : icon(k)}${s.label}${DESIGNS[k] ? `<small>${Object.keys(DESIGNS[k]).length} designs</small>` : ""}</button>`;
+  el.innerHTML = `<h4>People</h4>` + Object.entries(SUBJECTS).filter(([, s]) => s.kind === "person").map(btn).join("") +
     `<h4>Products · on a table</h4>` + Object.entries(SUBJECTS).filter(([k, s]) => s.kind === "product" && k !== "custom").map(btn).join("") +
     `<h4>Your own product</h4><button data-s="upload">${icon("custom")}Load a 3D file or photo…<small>GLB · glTF · OBJ · STL · PNG</small></button>` +
     (state.subject.custom ? `<button data-s="custom" class="${cur === "custom" ? "on" : ""}">${icon("custom")}${esc(state.subject.custom.name)}<small>last loaded</small></button>` : "");
-  $("#subjectGrid").querySelectorAll("button").forEach(b => b.onclick = () => b.dataset.s === "upload" ? pickProductFile() : chooseSubject(b.dataset.s));
+  el.querySelectorAll("button").forEach(b => b.onclick = () => { const k = b.dataset.s; k === "upload" ? pickProductFile() : DESIGNS[k] ? renderSubjectGrid(k) : chooseSubject(k); });
+}
+// swap the product for another design and keep the lights where they are
+function setDesign(v) {
+  state.subject.variant = v === "classic" ? undefined : v;
+  const { x, y, z, tilt, focal, format } = { x: 0, ...setupOf(state.subject.type, v).cam }; Object.assign(state.camera, { x, y, z, tilt, focal, format });
+  syncScene(); updateLighting(); commit(); renderPanels(); renderScene(); toast(subjectName(state.subject));
 }
 function openSubjectPicker() { renderSubjectGrid(); $("#dlgSubject").showModal(); }
 function renderSubjectCard() {
   const s = SUBJECTS[state.subject.type];
   $("#subjectCard").innerHTML = `<div class="item${selected && selected.kind === "subject" ? " sel" : ""}"><span style="width:22px;height:22px;color:var(--fg);flex:none">${icon(state.subject.type)}</span>
-    <div class="nm">${state.subject.type === "custom" && state.subject.custom ? esc(state.subject.custom.name) : s.label}<small>${s.kind === "person" ? (POSES[state.subject.pose] || POSES.front).label : "On a table · " + (TABLES[state.subject.table] || TABLES.black).label.toLowerCase()}</small></div><button class="btn" style="height:28px;padding:0 10px">Change</button></div>`;
+    <div class="nm">${esc(subjectName(state.subject))}<small>${s.kind === "person" ? (POSES[state.subject.pose] || POSES.front).label : "On a table · " + (TABLES[state.subject.table] || TABLES.black).label.toLowerCase()}</small></div><button class="btn" style="height:28px;padding:0 10px">Change</button></div>`;
   const it = $("#subjectCard .item");
   it.onclick = e => { if (e.target.closest("button")) openSubjectPicker(); else { select({ kind: "subject" }); if (isMobile()) showSheet("right"); } };
 }
@@ -1791,6 +1824,17 @@ function focusView() {
   dirty = true;
 }
 $("#tFocus").onclick = focusView;
+// step back until every light fits in the studio view
+function frameLights() {
+  focusView();
+  const dir = studioCam.position.clone().sub(orbit.target);
+  for (let i = 0; i < 14; i++) {
+    studioCam.lookAt(orbit.target); studioCam.updateMatrixWorld();
+    if (state.lights.every(l => { const p = V3(l.x, l.y, l.z).project(studioCam); return Math.abs(p.x) < .74 && Math.abs(p.y) < .74; })) break;
+    dir.multiplyScalar(1.08); studioCam.position.copy(orbit.target).add(dir);
+  }
+  dirty = true;
+}
 
 let W = 1, H = 1;
 function resize() {
@@ -1818,13 +1862,15 @@ function viewRectFor(cam, w, h) {
 const meterEl = $("#meter"); let meterBox = null;   // keep the camera view clear of the readings bar on narrow windows
 const meterLift = pw => { if (!meterBox) meterBox = [meterEl.offsetLeft + meterEl.offsetWidth, meterEl.offsetHeight]; return meterBox[0] > W - pw - 24 ? meterBox[1] + 24 : 0; };
 let liveScale = isMobile() ? .7 : .8, lastLive = 0, wasLive = false, lastTick = 0, tick = 0;
-function drawInto(pic, cam, w, h) {
+function drawInto(pic, cam, w, h, live) {
   pic.size(w, h);
   if (pic.done) return;
   renderer.shadowMap.needsUpdate = true;   // only the lights marked in updateLighting are actually redrawn
   const photo = cam === photoCam, rv = rig.visible, sv = rigStand.group.visible;
   work.intensity = !photo && workLights ? .9 * Math.PI / renderer.toneMappingExposure : 0;
   if (photo) rig.visible = rigStand.group.visible = false;
+  const top = subject && subject.userData.top;
+  if (top) { setFrame(pic.n, renderer.toneMappingExposure); stepCaustics(renderer, live ? 1 : 4); drawMirror(renderer, scene, cam, w * (live ? .3 : 1), h * (live ? .3 : 1), [top], TY, pic.n); }
   pic.add(renderer, scene, cam, spotList());
   rig.visible = rv; rigStand.group.visible = sv; work.intensity = 0;
 }
@@ -1833,14 +1879,14 @@ function render(live) {
   const cam = activeCamera(), pr = renderer.getPixelRatio(), k = live ? liveScale : 1;
   const frame = $("#frame"), pip = $("#pip"), shot = viewMode === "camera";
   const r = shot ? viewRectFor(photoCam, W, H) : { x: 0, y: 0, w: W, h: H };
-  drawInto(mainPic, cam, r.w * pr * k, r.h * pr * k);
+  drawInto(mainPic, cam, r.w * pr * k, r.h * pr * k, live);
   let p = null;
   if (!shot) {
     const a = photoCam.aspect;
     let pw = Math.min(isMobile() ? 120 : 230, W * .32), ph = pw / a;
     const maxH = isMobile() ? 150 : 250; if (ph > maxH) { ph = maxH; pw = ph * a; }
     p = { x: W - pw - (isMobile() ? 10 : 14), y: isMobile() ? 66 : H - ph - 14 - meterLift(pw), w: pw, h: ph };
-    if (!shotPic.n || (!live && tick % 2) || mainPic.done) drawInto(shotPic, photoCam, pw * pr, ph * pr);
+    if (!shotPic.n || (!live && tick % 2) || mainPic.done) drawInto(shotPic, photoCam, pw * pr, ph * pr, live);
   }
   renderer.setRenderTarget(null); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.setClearColor(BG); renderer.clear();
   const port = q => { renderer.setViewport(q.x, H - q.y - q.h, q.w, q.h); renderer.setScissor(q.x, H - q.y - q.h, q.w, q.h); renderer.setScissorTest(true); };
@@ -2181,10 +2227,14 @@ function renderSubjectInspector(root) {
       hint(a, c.kind === "photo" ? "A photo stands on the table like a cut-out card, so it shows where light and shadow fall but not the product's real shape. A PNG with a transparent background works best."
         : "Lying down or upside down? Use Stand it up or Tip on its side. The file stays on this device and isn't part of share links.");
     }
+    if (DESIGNS[s.type]) {
+      const f = document.createElement("div"); f.className = "field"; f.innerHTML = `<label><span>Design</span></label><div class="designs">${designCards(s.type, s.variant || "classic")}</div>`;
+      f.querySelectorAll("[data-d]").forEach(b => b.onclick = () => setDesign(b.dataset.d)); a.appendChild(f);
+    }
     seg(a, { label: "Table top", options: Object.entries(TABLES).map(([k, t]) => [k, t.label]), get: () => s.table, set: v => { s.table = v; applyTable(); envDirty = dirty = true; renderSubjectCard(); } });
-    hint(a, s.type === "perfume" ? "Glass shows lights as reflections: a light behind the bottle makes the liquid glow, strip boxes at the sides draw clean edges."
+    hint(a, s.type === "perfume" ? "Put a light behind the bottle: it shines through and throws colour on to the table. Small lights give crisp bright lines, big ones a soft glow. White and marble tables show it best; black acrylic shows the reflection instead."
       : s.type === "watch" ? "A big soft light above gives the crystal a clean gradient; a small strip at the side picks out the bezel."
-      : s.type === "jewellery" ? "Two soft lights keep the metal smooth, and a small snoot adds sparkle to the stone."
+      : s.type === "jewellery" ? "A big soft light keeps the metal smooth, and a small snoot adds sparkle to the stones. Stones mirror everything around them, so bright surroundings make them livelier."
       : s.type === "custom" ? "Start from a preset that suits the material: Clean e-commerce for most things, Glass for bottles, Dramatic side light for texture."
       : "Light from behind and to the side brings out texture; a white card in front lifts the shadows.");
   }
@@ -2295,6 +2345,7 @@ function normalise(s) {
     lights: [], preset: PRESETS[s.preset] ? s.preset : undefined,
   };
   if (!SUBJECTS[out.subject.type]) out.subject.type = "model";
+  if (!designOf(out.subject.type, out.subject.variant) || !DESIGNS[out.subject.type][out.subject.variant]) delete out.subject.variant;
   if (!TABLES[out.subject.table]) out.subject.table = "black";
   if (!FORMATS[out.camera.format]) out.camera.format = "4:5";
   if (!ISOS.includes(out.camera.iso)) out.camera.iso = 100;
@@ -2529,8 +2580,30 @@ $("#words").innerHTML = WORDS.map(([t, w]) => `<h3>${t}</h3><dl>${w.map(([a, b])
 $("#learn").onclick = $("#learnM button").onclick = () => $("#dlgLearn").showModal();
 $("#startLesson").onclick = () => { $("#dlgLearn").close(); startLesson(); };
 let lesson = null;
-function startLesson() {
-  lesson = { i: 0, back: JSON.stringify(state), view: viewMode };
+// the scene you had before the tour or lesson, kept safe even if the page is closed half-way
+const BEFORE = "ksr-planner-before";
+const stash = s => { try { localStorage.setItem(BEFORE, s); } catch (e) {} }, unstash = () => { try { localStorage.removeItem(BEFORE); } catch (e) {} };
+let touring = null, fresh = false;
+function beginTour() {
+  document.querySelectorAll("dialog[open]").forEach(d => d.close()); $("#lesson").hidden = true; lesson = null;
+  touring = { back: JSON.stringify(state), view: viewMode }; if (!fresh) stash(touring.back);
+  $("#refPip").hidden = true; solo = null; chooseSubject("model"); setView("studio"); hideHint();
+  frameLights();
+  startTour({
+    hadScene: !fresh, get state() { return state; }, get viewMode() { return viewMode; }, view: v => viewMode === v || setView(v), focus: frameLights,
+    sheet: w => isMobile() && showSheet(w), key: () => state.lights.find(l => !isRefl(l)) || state.lights[0], pick: d => select(d ? { kind: "light", id: d.id } : null),
+    label: d => d && fixtures.get(d.id) && fixtures.get(d.id).label,
+  }, how => {
+    const b = touring; touring = null; unstash();
+    if (how === "mine" && !fresh) { select(null); restore(b.back); setView(b.view); }
+    else if (how === "lesson") startLesson(b);
+    else { fresh = false; setView("studio"); commit(); }
+  });
+}
+$("#startTour").onclick = $("#heroTour").onclick = beginTour;
+function startLesson(from) {
+  stash(from ? from.back : JSON.stringify(state)); endTour();
+  lesson = from ? { i: 0, ...from } : { i: 0, back: JSON.stringify(state), view: viewMode };
   if (kindOf(state.subject.type) !== "person") chooseSubject("model");
   state.subject.pose = "front"; state.subject.turn = 0; state.camera = { ...DEFAULT_CAMERA, z: 2.5, focal: 135, tilt: -.06 }; state.backdrop = { ...state.backdrop, color: "#dcdcd8" };
   $("#refPip").hidden = true;
@@ -2550,7 +2623,7 @@ function lessonStep(i) {
   see.onclick = () => { setView(viewMode === "camera" ? "studio" : "camera"); see.textContent = viewMode === "camera" ? "See the lights" : "See the photo"; };
 }
 function endLesson(done) {
-  const b = lesson; lesson = null; $("#lesson").hidden = true; if (!b) return;
+  const b = lesson; lesson = null; $("#lesson").hidden = true; unstash(); if (!b) return;
   if (done) {   // offer to keep what they built; their own setup is one click away
     commit(); const el = $("#lesson"); el.hidden = false;
     el.innerHTML = `<div class="n"><span>Lesson finished</span></div><b>You built a three-light portrait</b><p>Keep it and try moving the lights yourself, or go back to the setup you had before.</p><div class="row"><button class="btn">Bring mine back</button><button class="btn primary">Keep this one</button></div>`;
@@ -2636,7 +2709,7 @@ function sheetCanvas() {
   const c = state.camera, m = lastMeter;
   g.font = "500 22px JetBrains Mono, monospace"; g.fillStyle = "#8c8b88";
   g.fillText(`CAMERA  ${c.focal}MM · F/${c.N} · ${shutterName(c.t)} · ISO ${c.iso} · ${c.format}`, 1290, 200 + phh + 50);
-  g.fillText(`SUBJECT ${SUBJECTS[state.subject.type].label.toUpperCase()} · BACKDROP ${state.backdrop.color.toUpperCase()}${m ? " · METER F/" + nearestStop(m.ideal) : ""}`, 1290, 200 + phh + 90);
+  g.fillText(`SUBJECT ${subjectName(state.subject).toUpperCase()} · BACKDROP ${state.backdrop.color.toUpperCase()}${m ? " · METER F/" + nearestStop(m.ideal) : ""}`, 1290, 200 + phh + 90);
   const cols = ["LIGHT", "HEAD / MODIFIER", "POWER", "ANGLE", "DIST.", "HEIGHT", "AT SUBJECT", ""], cx = [90, 330, 900, 1180, 1330, 1490, 1650, 1850];
   let y = 1390;
   g.fillStyle = "#e0102f"; g.font = "500 20px JetBrains Mono, monospace"; cols.forEach((t, i) => g.fillText(t, cx[i], y));
@@ -2660,11 +2733,11 @@ function start() {
   let loaded = null;
   const m = location.hash.match(/#s=([\w-]+)/);
   if (m) { try { loaded = normalise(JSON.parse(b64d(m[1]))); history.replaceState(null, "", location.pathname); } catch (e) {} }
-  if (!loaded) { try { const s = localStorage.getItem("ksr-planner-v2"); if (s) loaded = normalise(JSON.parse(s)); } catch (e) {} }
+  if (!loaded) { try { const s = localStorage.getItem(BEFORE) || localStorage.getItem("ksr-planner-v2"); unstash(); if (s) loaded = normalise(JSON.parse(s)); } catch (e) {} }
   resize();
-  const first = !loaded;
+  const first = fresh = !loaded;
   if (loaded) { state = loaded; populatePresets(); syncScene(); commit(); renderPanels(); }
-  else { populatePresets(); syncScene(); applyPreset(SUBJECTS[state.subject.type].preset, true); }
+  else { populatePresets(); syncScene(); applyPreset(setupOf(state.subject.type).preset, true); }
   renderPalette();
   select(null);
   setView("studio");
