@@ -2197,9 +2197,9 @@ function renderSubjectInspector(root) {
     const step = d => { const i = ids.indexOf(cur()); setPose(ids[(i + d + ids.length) % ids.length]); };
     const pf = document.createElement("div"); pf.className = "field";
     const groups = [...new Set(Object.values(POSES).map(p => p.group))];
-    pf.innerHTML = `<label><span>Pose${q("Pose")}</span></label><div class="row" style="gap:6px"><button class="btn" style="flex:none;width:34px;padding:0" title="Previous pose">‹</button>
+    pf.innerHTML = `<label><span>Pose${q("Pose")}</span></label><div class="row" style="gap:6px"><button class="btn icon round" title="Previous pose" aria-label="Previous pose"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg></button>
       <select class="btn" style="flex:1;min-width:0">${groups.map(gr => `<optgroup label="${gr}">${ids.filter(k => POSES[k].group === gr).map(k => `<option value="${k}">${POSES[k].label}</option>`).join("")}</optgroup>`).join("")}</select>
-      <button class="btn" style="flex:none;width:34px;padding:0" title="Next pose">›</button></div>`;
+      <button class="btn icon round" title="Next pose" aria-label="Next pose"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>`;
     const sel = pf.querySelector("select"), [prev, next] = pf.querySelectorAll(".row button");
     sel.onchange = () => setPose(sel.value); prev.onclick = () => step(-1); next.onclick = () => step(1);
     fields.push(() => { sel.value = cur(); }); sel.value = cur();
