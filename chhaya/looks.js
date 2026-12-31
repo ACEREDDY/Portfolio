@@ -1,0 +1,31 @@
+/* Chhaya: what the same scene would have looked like through the cameras of each age. Works on the visitor's device only. */
+const rnd = (x, y = 0) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); }, cl = x => x < 0 ? 0 : x > 1 ? 1 : x, S = x => x * x * (3 - 2 * x);
+const small = (src, w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high"; g.drawImage(src, 0, 0, w, h); return c; };
+const cloud = (x, y, s) => { x /= s; y /= s; const i = Math.floor(x), j = Math.floor(y), f = S(x - i), g = S(y - j); return (rnd(i, j) * (1 - f) + rnd(i + 1, j) * f) * (1 - g) + (rnd(i, j + 1) * (1 - f) + rnd(i + 1, j + 1) * f) * g; };
+export function look(id, src, W = 560) {
+  const sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight; let H = Math.round(W * sh / sw), base = src;
+  const crop = r => { const c = document.createElement("canvas"); c.width = W; c.height = Math.round(W / r); const k = Math.max(c.width / sw, c.height / sh); c.getContext("2d").drawImage(src, (c.width - sw * k) / 2, (c.height - sh * k) / 2, sw * k, sh * k); base = c; H = c.height; };
+  if (id === "sasson" || id === "kodak" || id === "instant") crop(1);
+  const blurTo = { heliograph: 46, calotype: 210, autochrome: 260, cyanotype: 300, kodak: 240, instant: 320 }[id]; if (blurTo) base = small(base, blurTo, Math.max(2, Math.round(blurTo * H / W)));
+  if (id === "sasson") { const a = small(base, 100, 100), g = a.getContext("2d"), d = g.getImageData(0, 0, 100, 100); for (let i = 0; i < d.data.length; i += 4) { let v = d.data[i] * .3 + d.data[i + 1] * .59 + d.data[i + 2] * .11; v = Math.round((v + (rnd(i, 1) - .5) * 26) / 16) * 16; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; } g.putImageData(d, 0, 0); const o = document.createElement("canvas"); o.width = o.height = W; const q = o.getContext("2d"); q.imageSmoothingEnabled = false; q.drawImage(a, 0, 0, W, W); return o; }
+  if (id === "early") { const a = small(base, 160, Math.round(160 * H / W)), g = a.getContext("2d"), d = g.getImageData(0, 0, a.width, a.height); for (let i = 0; i < d.data.length; i += 4) { const x = i / 4 % a.width, y = i / 4 / a.width | 0, b = (rnd(x >> 3, y >> 3) - .5) * 16; for (let k = 0; k < 3; k++) d.data[i + k] = Math.round((d.data[i + k] * .9 + 20 + b + (rnd(i, k) - .5) * 34 + (k === 2 ? 8 : 0)) / 14) * 14; } g.putImageData(d, 0, 0); const o = small(a, W, H); return o; }
+  const c = small(base, W, H), g = c.getContext("2d", { willReadFrequently: true }), im = g.getImageData(0, 0, W, H), d = im.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, r = d[i] / 255, gr = d[i + 1] / 255, b = d[i + 2] / 255, n = rnd(x, y) - .5, u = x / W - .5, v = y / H - .5, e = Math.hypot(u, v * H / W) * 2; let R, G, B;
+    const blue = .06 * r + .26 * gr + .68 * b, pan = .3 * r + .59 * gr + .11 * b;   // early plates saw blue and very little red
+    if (id === "heliograph") { let t = cl((S(cl(blue * 1.25)) - .1) * .9 + .1 + (cloud(x, y, 60) - .5) * .28 + (rnd(x >> 1, y >> 1) - .5) * .36); t = t > .5 ? .5 + (t - .5) * .9 : t * .95; R = .2 + t * .6; G = .19 + t * .56; B = .17 + t * .47; }
+    else if (id === "daguerreotype") { const t = cl(S(cl(blue * 1.35)) + n * .05); const m = Math.max(0, 1 - e * .55), ox = cl(e - .72) * (.25 + t * .5); R = (.1 + t * .8) * m + ox * .2; G = (.115 + t * .78) * m + ox * .1; B = (.15 + t * .74) * m + ox * .26; if (rnd(x + 3, y + 9) > .9993) R = G = B = .92; }
+    else if (id === "calotype") { const f = (cloud(x, y, 3) - .5) * .16 + (cloud(x * .3, y, 5) - .5) * .12 + n * .07, t = cl(blue * 1.2 * .85 + .05 + f); R = .3 + t * .62; G = .2 + t * .64; B = .13 + t * .55; }
+    else if (id === "cyanotype") { const t = cl(S(cl(blue * 1.3)) + (cloud(x, y, 4) - .5) * .1 + n * .05); R = .03 + t * .88; G = .16 + t * .78; B = .38 + t * .56; }
+    else if (id === "wetplate") { const st = Math.max(0, cloud(x * .7 + y * .25, y * .05, 34) - .66) * 1.1, edge = cl((Math.max(Math.abs(u), Math.abs(v)) * 2 - .9 + (cloud(x, y, 26) - .5) * .17) * 11); let t = cl(Math.pow(cl(blue * 1.5), 1.15) + n * .06 + st * .4); t = t * (1 - cl(e - .75) * .6); R = .08 + t * .8; G = .07 + t * .74; B = .06 + t * .64; const w = .06; R = R * (1 - edge) + w * edge; G = G * (1 - edge) + w * edge; B = B * (1 - edge) + w * edge; }
+    else if (id === "kodak") { const q = Math.hypot(u, v) * 2, t = cl(blue * 1.2 + .06 + n * .11) * (1 - .35 * q * q), o = cl((q - .93) * 90); R = (.2 + t * .68) * (1 - o) + .9 * o; G = (.14 + t * .63) * (1 - o) + .86 * o; B = (.08 + t * .5) * (1 - o) + .77 * o; }
+    else if (id === "autochrome") { const k = rnd(x >> 1, y >> 1) * 3 | 0, l = pan * .92, tint = [[1.32, .82, .72], [.78, 1.18, .82], [.86, .82, 1.4]][k]; const m = .5; R = cl((l + (r - pan) * .72) * (1 - m + m * tint[0]) * 1.02 + .05); G = cl((l + (gr - pan) * .72) * (1 - m + m * tint[1]) + .04); B = cl((l + (b - pan) * .62) * (1 - m + m * tint[2]) * .84 + .04); const z = 1 - cl(e - .7) * .7; R *= z; G *= z; B *= z; }
+    else if (id === "bw35") { const t = cl(S(cl(pan * 1.06)) * 1.02 + ((rnd(x >> 1, y) + rnd(x, y >> 1)) / 2 - .5) * .26 * (1 - pan * .5)); R = G = B = .02 + t * .95; }
+    else if (id === "slide") { const f = q => cl(S(cl(q * 1.04)) * .9 + q * .08 - .02); const s = 1.42; R = f(pan + (r - pan) * s * 1.08) * 1.03; G = f(pan + (gr - pan) * s) * .97; B = f(pan + (b - pan) * s) * .95; R += n * .03; G += n * .03; B += n * .03; }
+    else if (id === "instant") { const m = q => .13 + q * .78; R = m(cl(pan + (r - pan) * .72)) * 1.04; G = m(cl(pan + (gr - pan) * .72)) * 1.01 + .012; B = m(cl(pan + (b - pan) * .66)) * .82 + .06; const z = 1 - cl(e - .55) * .35; R = R * z + n * .04; G = G * z + n * .04; B = B * z + n * .04; }
+    d[i] = cl(R) * 255; d[i + 1] = cl(G) * 255; d[i + 2] = cl(B) * 255;
+  }
+  g.putImageData(im, 0, 0);
+  if (id === "instant") { const o = document.createElement("canvas"), m = Math.round(W * .07); o.width = W + m * 2; o.height = H + m + Math.round(W * .24); const q = o.getContext("2d"); q.fillStyle = "#f1efe8"; q.fillRect(0, 0, o.width, o.height); q.drawImage(c, m, m); return o; }
+  return c;
+}
