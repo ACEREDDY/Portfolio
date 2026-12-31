@@ -11,6 +11,18 @@ export const LIGHTS = {
   night:  { label: "Night",       ev: 5,    k: 3000, sun: [.4, .7, .3],   sunC: [.5, .6, 1],   sunI: .06, hemi: .1,  sky: [.35, .45, .9], gnd: [.3, .22, .16],
             zen: [.004, .007, .02], hor: [.05, .035, .045], cloud: [.03, .03, .045], bulb: 45, lamp: 15, stars: 1, fog: [.03, .027, .04] },
 };
+/* The movable sun of the Reading light lesson. az: 0 is straight in front of the face, 90 to one side, 180 behind.
+   el: height above the horizon in degrees, below 0 after sunset. cloud: 0 clear to 1 overcast. */
+const BLUE = { ev: 7, sun: [0, 0, 1], sunC: [.5, .5, .7], sunI: 0, hemi: .8, sky: [.45, .58, 1], gnd: [.28, .29, .38], zen: [.05, .1, .3], hor: [.42, .36, .46], cloud: [.2, .22, .36], bulb: 22, lamp: 7, stars: 0, fog: [.2, .23, .36] };
+const LOW = { ev: 10.3, sunC: [1, .52, .22], sunI: 2.4, hemi: .72, sky: [.6, .6, .86], gnd: [.44, .34, .26], zen: [.1, .16, .38], hor: [1, .44, .22], cloud: [1.05, .5, .34], bulb: 11, lamp: 4, stars: 0, fog: [.7, .4, .3] };
+export function freeLight(az, el, cloud) {
+  const K = [[-6, BLUE], [3, LOW], [18, LIGHTS.golden], [48, LIGHTS.day]]; let i = 0; while (i < 2 && el > K[i + 1][0]) i++;
+  const [a, A] = K[i], [b, B] = K[i + 1], k = Math.max(0, Math.min(1, (el - a) / (b - a))), m = (x, y, q = k) => Array.isArray(x) ? x.map((v, j) => v + (y[j] - v) * q) : x + (y - x) * q;
+  const L = { label: "Your own sun" }; for (const p of ["ev", "sunC", "sunI", "hemi", "sky", "gnd", "zen", "hor", "cloud", "bulb", "lamp", "fog"]) L[p] = m(A[p], B[p]); L.stars = 0;
+  const grey = c => { const g = (c[0] + c[1] + c[2]) / 3; return [g * .97, g, g * 1.06]; }, c = cloud, g = .5 * (L.hor[1] + L.zen[1]) + .18;
+  L.sunI *= 1.25 * (1 - c) ** 1.2; L.hemi *= el < 0 ? 1 : .5 + c * .95; L.sky = m(L.sky, grey(L.sky), c); L.gnd = m(L.gnd, grey(L.gnd), c); L.fog = m(L.fog, [g, g, g * 1.05], c); L.zen = m(L.zen, [g * .85, g * .88, g * .95], c); L.hor = m(L.hor, [g, g * 1.02, g * 1.05], c); L.cloud = m(L.cloud, [g, g, g * 1.04], c); L.glow = 1 - c; L.ev -= c * 2;
+  const r = Math.PI / 180, e = Math.max(el, 1.5) * r; L.sun = [Math.sin(az * r) * Math.cos(e), Math.sin(e), Math.cos(az * r) * Math.cos(e)]; return L;
+}
 export const SKY_GLSL = `
 uniform vec3 uSun, uZen, uHor, uCloud, uSunC; uniform float uStars, uPol;
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -160,15 +172,21 @@ export function buildScene() {
   walk(scene); gone.forEach(o => o.parent.remove(o));
   for (const { m, sh, g } of sets.values()) { const q = new THREE.Mesh(mergeGeometries(g), m); q.castShadow = sh; q.receiveShadow = m.isMeshLambertMaterial; q.frustumCulled = false; scene.add(q); }
 
+  // a reflector held low on the shadow side, and a leafy branch overhead that puts the person in open shade
+  const card = new THREE.DirectionalLight(0xffffff, 0), shadeM = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide })); shadeM.raycast = () => {}; shadeM.castShadow = true; shadeM.visible = false; scene.add(card, card.target, shadeM); card.target.position.set(0, 1.4, 0);
   const person = new THREE.Group(); scene.add(person);
   const api = { scene, sun, skyU, person, light: "golden", subject: null,
     setLight(id) {
       const L = LIGHTS[id]; api.light = id; const s = V(...L.sun).normalize();
-      skyU.uSun.value.copy(s); skyU.uZen.value.setRGB(...L.zen); skyU.uHor.value.setRGB(...L.hor); skyU.uCloud.value.setRGB(...L.cloud); skyU.uSunC.value.setRGB(...L.sunC); skyU.uStars.value = L.stars; skyU.uLamp.value = L.lamp / 15;
+      skyU.uSun.value.copy(s); skyU.uZen.value.setRGB(...L.zen); skyU.uHor.value.setRGB(...L.hor); skyU.uCloud.value.setRGB(...L.cloud); skyU.uSunC.value.setRGB(...L.sunC.map(v => v * (L.glow ?? 1))); skyU.uStars.value = L.stars; skyU.uLamp.value = L.lamp / 15;
       sun.position.copy(s).multiplyScalar(30); sun.color.setRGB(...L.sunC); sun.intensity = L.sunI; hemi.color.setRGB(...L.sky); hemi.groundColor.setRGB(...L.gnd); hemi.intensity = L.hemi * Math.PI * .55;
       lamps.forEach((l, i) => { l.intensity = L.lamp * [1, .8, 1][i]; }); scene.fog.color.setRGB(...L.fog); bulbM.color.setRGB(L.bulb, L.bulb * .62, L.bulb * .26);
       const n = L.stars; head.color.setRGB(n ? 30 : 2.5, n ? 26 : 2.4, n ? 18 : 2); tail.color.setRGB(n ? 8 : 1, .05, .02); fU.uC.value.setRGB(...(n ? [.5, .4, .3] : [1.05, 1.02, 1])); if (id === "golden") fU.uC.value.setRGB(1.25, .95, .7);
     },
+    // helpers that only the Reading light lesson switches on
+    extras(refl, shade) { const p = sun.position.clone().normalize(), L = LIGHTS[api.light]; card.intensity = refl ? (L.sunI * .3 + L.hemi * .22) * (shade ? .8 : 1) : 0; card.color.copy(sun.color).lerp(new THREE.Color(1, 1, 1), .5); card.position.set(-p.x * 3 + .01, .5, Math.max(.8, Math.abs(p.z) * 3)); shadeM.visible = !!shade; shadeM.position.set(0, 1.1, 0).addScaledVector(p, 4.2); shadeM.lookAt(0, 1.1, 0); },
+    // clouds make the sun a wide lamp: each sample of the picture sees another point of it, and the shadows go soft
+    wobble(x, y, r) { const p = V(...LIGHTS[api.light].sun).normalize(), a = V(p.z, 0, -p.x).normalize(), b = V(0, 0, 0).crossVectors(p, a); sun.position.copy(p).addScaledVector(a, x * r).addScaledVector(b, y * r); if (sun.position.y < .03) sun.position.y = .03; sun.position.normalize().multiplyScalar(30); },
     setTime(t) {
       skyU.uTime.value = fU.uT.value = t; pin.rotation.z = -t * 9; const x = rickX(t); rick.position.set(x, .03 + Math.sin(t * 21) * .006, ROAD_Z); wheels.forEach(w => { w.rotation.z = -t * RICK_V / .24; });
       person.position.set(Math.sin(t * .9) * .006 + Math.sin(t * .37) * .008, 0, Math.sin(t * .6) * .006); person.rotation.y = Math.sin(t * .5) * .012;   // nobody stands perfectly still for 10 seconds

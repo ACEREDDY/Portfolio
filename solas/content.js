@@ -36,9 +36,10 @@ export const BASICS = [
   { id: "meter", t: "Metering and the histogram", s: "How the camera guesses, and how you check.", a: "meter", more: ["metering"], p: [
     "The light meter tries to make every scene average out to a middle grey. That works most of the time. It goes wrong with a white bird, a snowy hill or a black cat, because the camera turns them grey.",
     "Exposure compensation (the +/− button) is how you correct it. Add light for a bright scene, take some away for a dark one.",
-    "The histogram is a graph of the picture. Blacks are on the left, whites on the right. A tall stack against the right edge means detail in the bright parts is gone for good. There is no perfect shape: a night photo should lean left."],
+    "The histogram is a graph of the picture. Blacks are on the left, whites on the right. A tall stack against the right edge warns that the bright parts are losing detail. There is no perfect shape: a night photo should lean left.",
+    "On most cameras the histogram is drawn from a JPEG preview, even when you shoot RAW. So a RAW file often holds a little more in the highlights than the graph shows. In a JPEG, what is pure white is gone."],
     x: { mode: "A", light: "day", N: 5.6, f: 50, iso: 100, ec: 0 }, xt: "Change the exposure compensation and watch the histogram slide.",
-    q: ["The histogram is piled up against the right edge. What happened?", ["The bright areas are burnt out", "The photo is out of focus", "The white balance is wrong"], 0] },
+    q: ["The histogram is piled up against the right edge. What happened?", ["The bright areas are losing detail", "The photo is out of focus", "The white balance is wrong"], 0] },
   { id: "focus", t: "Focus", s: "Choosing what is sharp.", a: "focus", more: ["track"], p: [
     "A lens brings the light from one distance to a sharp point. Turning the focus ring moves the glass and changes that distance. Everything nearer or farther lands as a small disc instead of a point, and that is blur.",
     "Single autofocus (AF-S or One Shot) locks once and is right for still subjects. Continuous autofocus (AF-C or Servo) keeps adjusting and is right for anything that moves.",
@@ -47,7 +48,8 @@ export const BASICS = [
     q: ["A bird is flying towards you. Which focus mode?", ["Single (AF-S)", "Continuous (AF-C)", "Manual, set to infinity"], 1] },
   { id: "dof", t: "Depth of field", s: "How deep the sharp zone is.", a: "dof", more: ["stack"], p: [
     "Only one distance is perfectly sharp, but there is a zone in front of and behind it that looks sharp enough. That zone is the depth of field.",
-    "Three things make it thinner: a wider aperture, a longer lens and moving closer. Getting close has the strongest effect, and that is why close-up photos of insects have so little in focus.",
+    "Three things make it thinner: a wider aperture, a longer lens and moving closer. Getting close has a very strong effect, and that is why close-up photos of insects have so little in focus.",
+    "Sensor size plays a part too. Frame the same portrait from the same spot at the same f-number, and full frame blurs the background about one stop more than APS-C and two stops more than Micro Four Thirds, because the smaller sensor needs a shorter lens to fit the same view.",
     "Landscape photographers use the hyperfocal distance. Focus there, and everything from half that distance to the horizon looks sharp."],
     x: { mode: "A", light: "day", N: 11, f: 24, iso: 100 }, xt: "Read the sharp zone under the picture. Then try 135 mm at f/2.",
     q: ["Which change makes the background sharper?", ["Moving closer", "Going from f/2 to f/11", "Using a longer lens"], 1] },
@@ -324,7 +326,7 @@ export const GENRES = [
   ["Automobile", "Cars and bikes, still or moving.", "Still: f/8 and a polariser. Panning: 1/30 to 1/125 s", "35 to 135 mm", "Low sun, clean background, wheels turned slightly to the camera.", "automobile/04.jpg"],
   ["Macro", "The world at life-size and beyond.", "f/8 to f/16, flash, focus stacking", "90 to 105 mm macro", "Early morning, when insects are cold and still."],
   ["Night and city", "Lamps, trails and blue hour.", "f/8, 5 to 30 s, ISO 100, tripod", "16 to 50 mm", "The best sky colour lasts about 20 minutes after sunset.", "street/12.jpg"],
-  ["Astrophotography", "Stars, the Milky Way, the Moon.", "f/2.8 or wider, 10 to 20 s, ISO 3200", "14 to 24 mm", "Divide 500 by the focal length for the longest time before stars streak. Dark skies matter more than gear."],
+  ["Astrophotography", "Stars, the Milky Way, the Moon.", "f/2.8 or wider, 10 to 20 s, ISO 3200", "14 to 24 mm", "For the longest time before stars streak, divide 300 by the full-frame focal length: about 15 s at 20 mm. The older rule of 500 shows trails on today's high-resolution cameras. Zoom in and check."],
   ["Photojournalism", "True stories for the news.", "Whatever gets the picture: f/5.6, 1/500 s", "24-70, 35 mm", "Never add, remove or stage anything. Write down names."],
   ["Documentary", "One subject over a long time.", "Quiet settings, natural light", "28 to 50 mm", "Trust takes longer than photography.", "street/07.jpg"],
   ["Wedding", "Portrait, event, food and family in one day.", "f/2 to f/4, two bodies, two cards", "35, 85, 70-200", "Make a list of family groups beforehand."],
@@ -337,3 +339,105 @@ export const GENRES = [
   ["Travel", "What a place feels like.", "Aperture priority, f/5.6, Auto ISO", "24 to 105 mm", "Wide for the place, close for the details, and one portrait.", "street/09.jpg"],
   ["Double exposure", "Two pictures in one frame.", "A dark silhouette first, a bright texture second", "Any", "The second picture shows in the dark parts of the first."],
 ];
+
+/* ---------- Reading light: [name, sun settings] and [photo, title, what the light is doing] ---------- */
+export const SUNS = [
+  ["Behind you", { sunAz: 10, sunEl: 30 }], ["Three-quarter", { sunAz: 45, sunEl: 40 }], ["From the side", { sunAz: 90, sunEl: 20 }], ["Behind the person", { sunAz: 165, sunEl: 18 }],
+  ["Golden hour", { sunAz: 50, sunEl: 8 }], ["Noon", { sunAz: 20, sunEl: 78 }], ["Open shade", { sunAz: 20, sunEl: 70, shade: 1 }], ["Overcast", { sunAz: 45, sunEl: 40, cloud: 1 }], ["Blue hour", { sunAz: 120, sunEl: -6 }],
+];
+export const DAY = [
+  ["Blue hour", "Before sunrise and after sunset. The sky is the only lamp: soft, blue and dim.", "Cities, water and lit windows. Use a tripod."],
+  ["Golden hour", "The sun is low, so its light is warm and comes from the side. Shadows are long and show every texture.", "Portraits, animals, land. It is short, so be ready before it starts."],
+  ["Morning and afternoon", "Clear and bright, with shadows that still have a direction.", "Streets, buildings, sport."],
+  ["Midday", "Hard light from above. Eyes fall into shadow and colours look bleached.", "Find shade, use a reflector, or shoot black and white, strong shapes and patterns."],
+  ["Overcast", "The whole sky becomes one huge softbox. Hardly any shadow.", "Faces, flowers, forests, products. Keep the plain white sky out of the frame."],
+  ["Window light", "A window is a softbox you already own. Close to it the light is soft, and it fades quickly across the room.", "Portraits, food and still life. Turn off the room lamps, or the colours will fight."],
+];
+export const SEEN = [
+  ["29.jpg", "Low sun from the side", "The light skims along the bank. The hippos glow, and the trees behind them fall dark, so the eye goes straight to the animals."],
+  ["street/03.jpg", "One bright side, one dark side", "The dome looks round because the light comes from one side. Lit from the front, it would look flat."],
+  ["street/10.jpg", "Straight into the sun", "People and cars turn into dark shapes, and the dust in the air shines. The glow is the subject."],
+  ["24.jpg", "After the sun has gone", "Exposed for the sky, so the land goes black. A silhouette needs a clear outline and nothing else."],
+  ["12.jpg", "Soft light, true colour", "No hard shadows anywhere. The green stays rich and every fold of the elephant's skin can be read."],
+  ["26.jpg", "Shade against a bright sky", "The leopard is under a tree. Exposing for the fur lets the sky go pale, and that is the right choice."],
+];
+
+/* ---------- Fix my photo ---------- */
+export const FIXES = [
+  { id: "shake", g: "Blurry", t: "Everything is blurred", see: "Nothing is sharp anywhere, and small lights turn into little squiggles.", why: "The camera moved while the shutter was open. The longer the lens, the more a small shake shows.", chg: ["Shutter 1/8 → 1/250", "ISO 100 → 800"], next: "Keep the shutter at 1 over the focal length or faster, raise the ISO without fear, or rest the camera on something.", edit: ["No", "Sharpening cannot rebuild detail that was never recorded."],
+    bad: { mode: "S", light: "golden", f: 135, t: 1 / 8, iso: 100, dist: 5 }, good: { mode: "S", light: "golden", f: 135, t: 1 / 250, iso: 800, dist: 5 }, task: "Your hands are shaking the picture. Get it sharp without a tripod." },
+  { id: "motion", g: "Blurry", t: "Only the moving thing is blurred", see: "The street is sharp, but the rickshaw is a smear.", why: "The camera was still. The subject was faster than the shutter.", chg: ["Shutter 1/60 → 1/1600", "ISO 100 → 400"], next: "People walking: 1/250. Running: 1/1000. Vehicles and birds: 1/1600 or faster. Or swing the camera with it and blur the background on purpose.", edit: ["No", "It has to be right in the camera."],
+    bad: { mode: "S", light: "day", f: 80, t: 1 / 60, iso: 100, support: "tripod", ox: 3.4, ax: 3.4, ay: 1.2, h: 1.3, dist: 3, az: 0, focus: 14, moment: 6.457 }, good: { mode: "S", light: "day", f: 80, t: 1 / 1600, iso: 400, support: "tripod", ox: 3.4, ax: 3.4, ay: 1.2, h: 1.3, dist: 3, az: 0, focus: 14, moment: 6.457 }, task: "Freeze the rickshaw." },
+  { id: "missed", g: "Blurry", t: "The wrong thing is sharp", see: "The background is crisp and the face is soft.", why: "The camera chose the focus point for you, and it chose the background.", chg: ["Focus on the background → focus on the eye"], next: "Switch on eye focus, or pick one small focus point yourself and put it on the nearest eye.", edit: ["No", "Focus cannot be moved after the photo is taken."],
+    bad: { mode: "A", light: "golden", f: 85, N: 2, iso: 100, focus: "inf" }, good: { mode: "A", light: "golden", f: 85, N: 2, iso: 100, focus: "eye" }, task: "Tap the face to put the focus where it belongs." },
+  { id: "dark", g: "Light", t: "The whole photo is too dark", see: "Everything is dim, and the histogram is pushed to the left.", why: "Too little light reached the sensor.", chg: ["Shutter 1/2000 → 1/250"], next: "Look at the meter before you shoot. Give it time with a slower shutter, then a wider aperture, and only then a higher ISO.", edit: ["Mostly", "A RAW file can be brightened a few stops, with extra grain. A JPEG much less."],
+    bad: { mode: "M", light: "golden", f: 85, N: 4, t: 1 / 2000, iso: 100 }, good: { mode: "M", light: "golden", f: 85, N: 4, t: 1 / 250, iso: 100 }, task: "Bring the meter to 0." },
+  { id: "bright", g: "Light", t: "The whole photo is too bright", see: "Pale and washed out. The bright parts are pure white, with no detail.", why: "Too much light. Often a wide aperture or a high ISO left over from last night.", chg: ["Shutter 1/800 → 1/4000"], next: "Set the ISO back to 100 in daylight, and check the settings when you switch the camera on.", edit: ["Partly", "RAW can recover a little. What is pure white is gone."],
+    bad: { mode: "M", light: "day", f: 85, N: 2.8, t: 1 / 800, iso: 100 }, good: { mode: "M", light: "day", f: 85, N: 2.8, t: 1 / 4000, iso: 100 }, task: "Bring the meter to 0." },
+  { id: "face", g: "Light", t: "The face is dark, the background is fine", see: "A dark face in front of a bright scene.", why: "The light is behind the person. The meter looked at the bright background and turned everything down.", chg: ["Exposure compensation 0 → +0.5", "A reflector added in front"], next: "Add +1 on the exposure compensation, bounce light back with a reflector or a white wall, use a little flash, or walk around so the light is on the face.", edit: ["Mostly", "Lifting the shadows works well on a RAW file."],
+    bad: { mode: "A", light: "free", sunAz: 165, sunEl: 18, f: 120, N: 4, iso: 200, az: 0, dist: 3.2, h: 1.6, ay: 1.56 }, good: { mode: "A", light: "free", sunAz: 165, sunEl: 18, f: 120, N: 4, iso: 200, az: 0, dist: 3.2, h: 1.6, ay: 1.56, refl: 1, ec: .5 }, task: "Make the face bright enough with exposure compensation." },
+  { id: "sky", g: "Light", t: "The sky is white and empty", see: "The land looks right, but the sky has lost its colour.", why: "The sky is much brighter than the ground, and one exposure cannot hold both.", chg: ["A graduated ND filter, 2 stops, over the sky"], next: "Use a graduated ND, go back at sunrise or sunset, expose for the sky and lift the ground later, or join two exposures (HDR).", edit: ["Partly", "Only if the sky still has some tone in it. So when in doubt, shoot a little darker."],
+    bad: { light: "golden", mode: "M", f: 24, N: 8, t: 1 / 25, iso: 100, support: "tripod", ay: 2.1 }, good: { light: "golden", mode: "M", f: 24, N: 8, t: 1 / 25, iso: 100, gnd: 2, support: "tripod", ay: 2.1 }, task: "Bring the colour back into the sky with a filter." },
+  { id: "harsh", g: "Light", t: "Dark eyes and hard shadows", see: "Black eye sockets and a shadow under the nose and chin.", why: "The sun is high, so the brow shades the eyes.", chg: ["Bright sun → open shade under a tree"], next: "Move into the shade near its edge, turn the person towards the open sky, hold a reflector low, or wait for the evening.", edit: ["Hardly", "Hard shadows on a face are slow and difficult to repair."],
+    bad: { mode: "A", light: "free", sunAz: 20, sunEl: 78, f: 120, N: 4, iso: 200, az: 0, dist: 3.2, h: 1.6, ay: 1.56 }, good: { mode: "A", light: "free", sunAz: 20, sunEl: 78, shade: 1, ec: 1, f: 120, N: 4, iso: 200, az: 0, dist: 3.2, h: 1.6, ay: 1.56 } },
+  { id: "grain", g: "Colour and quality", t: "Grainy and speckled", see: "Coloured dots, mostly in the dark parts.", why: "The sensor got very little light, so the camera turned the ISO far up.", chg: ["Aperture f/5.6 → f/1.8", "Shutter 1/125 → 1/80", "ISO 51200 → 3200"], next: "Open the aperture first, then slow the shutter as far as you safely can. Raise the ISO last.", edit: ["Mostly", "Noise reduction is very good now, but fine detail softens a little."],
+    bad: { mode: "M", light: "night", f: 85, N: 5.6, t: 1 / 125, iso: 51200 }, good: { mode: "M", light: "night", f: 85, N: 1.8, t: 1 / 80, iso: 3200 }, task: "Get the ISO down to 3200 or less and keep the picture bright." },
+  { id: "colour", g: "Colour and quality", t: "The colours look wrong", see: "The whole picture is blue. It can also be orange or green.", why: "The white balance was set for a different light, here for indoor bulbs.", chg: ["White balance 2800 K → 5500 K"], next: "Use Auto, and shoot RAW. Check it again when you move between indoors and outdoors.", edit: ["Yes", "Completely, if you shot RAW. In a JPEG, only partly."],
+    bad: { mode: "A", light: "day", f: 85, N: 4, iso: 100, wb: 2800 }, good: { mode: "A", light: "day", f: 85, N: 4, iso: 100, wb: 5500 }, task: "Find the white balance that makes the path look grey." },
+  { id: "glare", g: "Colour and quality", t: "Reflections hide the subject", see: "The sky shines on the water, and you can hardly see the fish.", why: "Water, glass and wet leaves reflect the sky.", chg: ["A polarising filter added"], next: "Turn the polariser until the shine goes. Without one, change your angle. At a window, put the lens hood right against the glass.", edit: ["No", "What is under the reflection was not recorded."],
+    bad: { mode: "A", light: "day", f: 60, N: 8, iso: 100, ax: -1.15, ay: .8, h: 1.8, focus: 6.5 }, good: { mode: "A", light: "day", f: 60, N: 8, iso: 100, pol: 1, ax: -1.15, ay: .8, h: 1.8, focus: 6.5 }, task: "Make the fish appear." },
+  { id: "busy", g: "Framing", t: "The background is distracting", see: "Trees, lights and a monument all compete with the person.", why: "A wide lens and a small aperture keep everything in the frame, and all of it sharp.", chg: ["Lens 35 mm → 135 mm", "Aperture f/11 → f/2", "Step back, 2.2 m → 7 m"], next: "Use a longer lens and a wider aperture, move the person away from the background, or take one step to the side.", edit: ["Partly", "You can blur it later, but hair and edges often look false."],
+    bad: { mode: "A", light: "day", f: 35, N: 11, iso: 200, dist: 2.2, ay: 1.45 }, good: { mode: "A", light: "day", f: 135, N: 2, iso: 100, dist: 7, ay: 1.45 }, task: "Make the person stand out." },
+  { id: "nose", g: "Framing", t: "The face looks stretched", see: "A big nose, small ears and a face that is not quite right.", why: "You were too close. The nose is much nearer to the lens than the ears, so it looks larger.", chg: ["Stand back, 0.4 m → 3 m", "Lens 16 mm → 135 mm"], next: "Stand 2 metres away or more and zoom in. On a phone, step back and use the 2× or 3× lens.", edit: ["Hardly", "It is a matter of where you stood, not of the lens."],
+    bad: { mode: "A", light: "golden", f: 16, N: 8, iso: 400, dist: .4, h: 1.6, ay: 1.6, az: 0 }, good: { mode: "A", light: "golden", f: 135, N: 8, iso: 800, dist: 3, h: 1.6, ay: 1.6, az: 0 }, task: "Step back and use a longer lens until the face looks natural." },
+  { id: "tilt", g: "Framing", t: "The horizon is crooked", see: "The road runs downhill and the monument leans.", why: "The camera was tilted a little. It is easy to miss while you watch the person.", chg: ["Camera tilt 6° → level"], next: "Switch on the grid or the level in the viewfinder, and line it up with something you know is straight.", edit: ["Yes", "Rotate and crop. Leave some space around the edges for it."],
+    bad: { mode: "A", light: "day", f: 28, N: 8, iso: 100, dist: 5, roll: 6, ay: 1.6 }, good: { mode: "A", light: "day", f: 28, N: 8, iso: 100, dist: 5, roll: 0, ay: 1.6 } },
+];
+export const FAULTS = [
+  ["A soft glow over everything", "A fingerprint on the lens, or the sun shining into it.", "Clean the lens with a cloth. Shade it with your hand."],
+  ["Grey spots in the same place", "Dust on the sensor. You see it most at f/11 and above.", "Use the camera's cleaning mode or a hand blower. Never canned air."],
+  ["Fog on the lens", "You came from a cold, air-conditioned room into warm, damp air.", "Wait 15 to 20 minutes. Keep the camera in a closed bag while it warms up."],
+  ["Dark stripes across the photo", "LED or tube lights flicker faster than you can see.", "Use 1/50 or 1/100 s where the mains is 50 Hz, as in India. Turn on anti-flicker."],
+  ["Coloured blobs", "Lens flare from a bright light in or near the frame.", "Use the lens hood or move a little."],
+  ["Purple or green edges", "Colour fringing on high-contrast edges, mostly wide open.", "Close the aperture by a stop or two. One click fixes it in editing."],
+  ["Dark corners", "A hood that is on crooked, stacked filters, or a lens used wide open.", "Check the hood, take off a filter, or stop down."],
+  ["Red eyes", "Flash next to the lens lights up the back of the eye.", "Bounce the flash, or move it away from the camera."],
+];
+
+/* ---------- Wildlife ---------- */
+// Keshav's own stories: add ["Question", "Answer"] pairs and the section appears on the page.
+export const KESHAV = [];
+export const ANIMALS = [["Elephant", 5.5, 2.8], ["Tiger", 2, 1], ["Lion", 1.9, 1.1], ["Leopard", 1.3, .65], ["Spotted deer", 1.4, .9], ["Langur, sitting", .5, .65], ["Great egret", .6, .95], ["Parakeet", .15, .4], ["Small owl", .12, .21]];
+export const FIELD = [
+  ["Resting or feeding", "1/250 to 1/500, f/5.6, Auto ISO", "Wait for the head to lift. The eyes make the photo."],
+  ["Walking", "1/500 to 1/1000, AF-C", "Leave space in front of the animal, on the side it is moving towards."],
+  ["Running or fighting", "1/1600 or faster, AF-C, burst", "Shoot a little wider than you want, and crop later."],
+  ["Birds in flight", "1/2000 to 1/3200, AF-C, bird detection", "Birds take off into the wind. Stand with the wind and the sun behind you."],
+  ["Streaked background", "1/30 to 1/60, low burst", "Swing smoothly with the animal and keep swinging after the click. Expect many misses."],
+  ["Last light", "Widest aperture, 1/125 to 1/250, high ISO", "Grain is better than blur. Rest the lens on a bean bag."],
+  ["White bird, dark forest", "Exposure compensation −0.7 to −1.3", "Protect the white feathers. Check for blinking highlights."],
+  ["Dark animal, bright sky", "Exposure compensation +1 or more", "Or let it go black, and shoot the outline."],
+];
+export const LESSONS = [
+  ["31.jpg", "Wait for the look", "A lion lying in grass is a record. A lion looking at you is a photo. The body turns away and the face turns back, and that gives the picture its shape."],
+  ["17.jpg", "Choose the background first", "The white bird stands out because everything behind it is golden and soft. Move a step left or right until the background is plain, and then watch the animal."],
+  ["12.jpg", "Show where it lives", "You do not always need a longer lens. The trees and the fallen branch tell you more about the elephant than a close-up would."],
+  ["05.jpg", "Look for pattern", "Stripes on stripes. Without colour, the shapes and the rhythm of the legs carry the photo."],
+  ["26.jpg", "Stay for the quiet moments", "Sleeping, yawning, grooming. When an animal rests its chin on its paw, it has stopped worrying about you."],
+  ["14.jpg", "Be honest about where it was", "The wire is part of this picture, and it changes the story. If an animal is in a zoo or a rescue centre, say so in the caption."],
+];
+export const RULES = [
+  ["The animal comes first", "If it stops feeding, stares at you, calls, or moves off, you are too close. Back away slowly."],
+  ["Never bait, call or chase", "No food, no recorded bird calls, no throwing things to make it look up."],
+  ["Leave nests and young alone", "A parent that is scared away leaves eggs and chicks to heat, cold and predators. Do not trim leaves for a clearer view."],
+  ["No flash at night", "It can dazzle owls and other animals of the dark. In many parks it is not allowed at all."],
+  ["Keep rare places secret", "Remove the location from photos of nests, dens and rare species before you share them."],
+  ["Follow the park, not the crowd", "Stay in the vehicle and on the track, and never push the driver to go closer. Several Indian tiger reserves now restrict phones in their core areas, so check the reserve's own rules before each visit."],
+];
+export const CHOICES = [
+  ["A tiger is walking down the road towards your jeep. The driver asks if you want to go closer.", ["Yes, this may never happen again", "No. Stop, stay quiet, and leave the road open", "Follow it off the track"], 1, "It is already coming to you. With space, it will keep walking naturally, and that is the photo you want."],
+  ["A small bird keeps flying away from a bush and coming back with food in its beak.", ["Wait closer, it will get used to you", "Move a branch to see better", "Move well back, because there is probably a nest"], 2, "It is afraid to land while you are there, and the chicks are waiting. Go back until it behaves as if you were gone."],
+  ["You found an owl asleep in a tree. A photo group asks for the exact place.", ["Share the pin", "Share the photo without the place", "Share it with friends only"], 1, "Even friends share. Crowds at one tree can drive an owl away from its home."],
+  ["The forest is silent. Someone offers to play a recorded call to bring a bird out.", ["Just once is fine", "Say no, and wait"], 1, "The bird thinks a rival has arrived. It leaves its food or its nest to fight something that is not there."],
+];
+export const KIT = ["Batteries charged, and one spare", "Empty memory cards", "Lens cleaned, blower packed", "Bean bag or monopod", "Clothes in dull, natural colours", "Water, hat and a rain cover", "Permit, ID and the park's rules read", "Camera sound off, flash off", "Camera already set: AF-C, burst, 1/1000, Auto ISO", "Someone knows where you are going"];

@@ -339,7 +339,7 @@ Yoke|The U-shaped bracket that holds a studio light and lets it tilt.
 Zoom lens|A lens with a range of focal lengths.|focal
 Bayer filter|The red, green and blue mosaic over the pixels.|bayer
 Circle of confusion|The largest blur disc that still looks like a point. It decides where sharp ends.|dof
-Diffraction|At very small apertures such as f/22, light spreads at the edges of the hole and the whole picture softens.|aperture
+Diffraction|At very small apertures such as f/22, light spreads at the edges of the hole and the whole picture softens. You see it when you zoom in, and sooner on small sensors.|aperture
 Flange distance|The gap between the lens mount and the sensor. It decides which adapters are possible.|flange
 Global shutter|All pixels record at the same instant.|rolling
 Inverse square law|Twice as far from a light, a quarter of the brightness.|inverse

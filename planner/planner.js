@@ -846,6 +846,18 @@ const REFL_MATS = {
 };
 
 const GOBO_Z = .2;   // how far in front of the lens the pattern plate sits
+// The honeycomb itself: black six-sided cells. They are deep tubes, so from the side you see only their black walls, not the light.
+const HONEYCOMB = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { cell: { value: .035 } },
+  vertexShader: "varying vec2 p; varying vec3 n, v; void main() { p = position.xy; vec4 q = modelViewMatrix * vec4( position, 1.0 ); n = normalMatrix * normal; v = - q.xyz; gl_Position = projectionMatrix * q; }",
+  fragmentShader: `uniform float cell; varying vec2 p; varying vec3 n, v;
+    void main() {
+      vec2 s = vec2( 1.0, 1.7320508 ), u = p / cell, a = mod( u, s ) - s * 0.5, b = mod( u - s * 0.5, s ) - s * 0.5, g = abs( dot( a, a ) < dot( b, b ) ? a : b );
+      float edge = 0.5 - max( dot( g, vec2( 0.5, 0.8660254 ) ), g.x ), w = fwidth( u.x ) + 0.0001;
+      float wall = mix( 1.0 - smoothstep( 0.05, 0.05 + w, edge ), 0.2, smoothstep( 0.35, 0.9, w ) );   // too far away to see single cells: an even tint
+      float c = dot( normalize( n ), normalize( v ) );
+      gl_FragColor = vec4( vec3( 0.004 ), max( wall, ( cell < 0.02 ? 1.0 : 0.985 ) * ( 1.0 - smoothstep( 0.72, 0.94, c ) ) ) );
+    }` });
+const HONEYCOMB_SMALL = HONEYCOMB.clone(); HONEYCOMB_SMALL.uniforms.cell.value = .014;
 function makeFixtureMesh(d) {
   const S = spec(d), w = S.w, h = S.h, dp = S.depth;
   const g = new THREE.Group(), panels = [];
@@ -925,8 +937,8 @@ function makeFixtureMesh(d) {
     m(new THREE.TorusGeometry(w / 2, .008, 8, 64), M.metalBlk);
   }
   if (d.grid && S.grid && !isRefl(d)) {   // honeycomb grid over the front
-    const gm = new THREE.MeshBasicMaterial({ color: 0x050505, wireframe: true });
-    m(S.round ? new THREE.CircleGeometry(Math.max(w, h) / 2, 24) : new THREE.PlaneGeometry(w, h, Math.round(w * 30), Math.round(h * 30)), gm, o => o.position.z = .006);
+    const small = S.geom === "bare", gm = small ? HONEYCOMB_SMALL : HONEYCOMB;
+    m(S.geom === "octa" ? new THREE.CircleGeometry(w / 2, 8) : S.round ? new THREE.CircleGeometry(small ? .094 : w / 2, 48) : new THREE.PlaneGeometry(w, h), gm, o => { o.position.z = .006; if (S.geom === "octa") o.rotation.z = Math.PI / 8; });
   }
   return { group: g, panels, emit };
 }
@@ -2052,7 +2064,9 @@ function swatches(parent, { label, colors, get, set }) {
 }
 function toggle(parent, { label, get, set }) {
   const f = document.createElement("label"); f.className = "toggle field";
-  f.innerHTML = `<span>${label}${q(label)}</span><input type="checkbox"><i></i>`;
+  // the label must name its checkbox: without that, a click on the switch goes to the "?" button, which comes first
+  const id = f.htmlFor = "sw" + uid();
+  f.innerHTML = `<span>${label}${q(label)}</span><input type="checkbox" role="switch" id="${id}"><i></i>`;
   const inp = f.querySelector("input");
   const upd = () => inp.checked = !!get();
   inp.onchange = () => { set(inp.checked); commit(); renderScene(); renderInspector(); };
