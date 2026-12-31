@@ -6,6 +6,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+import { Picture, markSubject } from "./optics.js";
+import { GOBOS, goboTexture, goboThumb } from "./gobos.js";
+import { FACES, GAZES } from "./faces.js";
 import { GELS } from "./gels.js";
 import { HELP, SHAPERS, WORDS, LESSON } from "./learn.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -53,6 +56,7 @@ const MODS = {
   umbrella: { label: "Umbrella 105",       short: "Umbrella", geom: "umbrella", w: 1.05, h: 1.05, depth: .45, eff: .12, half: 78, pen: 1,   soft: true,  grid: false, round: true },
   standard: { label: "Standard reflector", short: "Standard", geom: "bare",     w: .18,  h: .18,  depth: .12, eff: 1,   half: 32, pen: .7,  soft: false, grid: true, round: true },
   snoot:    { label: "Snoot",              short: "Snoot",    geom: "snoot",    w: .06,  h: .06,  depth: .25, eff: .6,  half: 9,  pen: .45, soft: false, grid: false, round: true },
+  projector: { label: "Projector (shadow patterns)", short: "Projector", geom: "projector", w: .07, h: .07, depth: .34, eff: .9, half: 20, pen: .1, soft: false, grid: false, round: true },
 };
 const REFLECTOR = { label: "Reflector", short: "Reflector", geom: "reflector", depth: .02, half: 70, pen: 1, soft: true, grid: false, round: true, passive: true };
 // gain: shiny surfaces throw light forward in a tight lobe instead of scattering it everywhere (silver ≈ 1.5–2 stops hotter than white)
@@ -73,7 +77,9 @@ function spec(d) {
   if (d.head === "flag")  { const [w, h] = FLAG_SIZES[d.dim] || FLAG_SIZES.m;  return { ...REFLECTOR, label: "Flag", short: "Flag", geom: "flag", w, h, round: false }; }
   if (d.head === "scrim") { const [w, h] = SCRIM_SIZES[d.dim] || SCRIM_SIZES.m; return { ...REFLECTOR, label: "Scrim", short: "Scrim", geom: "scrim", w, h, round: false }; }
   if (d.head === "vflat") return { ...REFLECTOR, label: "V-flat", short: "V-flat", geom: "vflat", w: 1.7, h: 2.4, half: 85, round: false };
-  return { ...(MODS[d.mod] || MODS.softbox) };
+  const S = { ...(MODS[d.mod] || MODS.softbox) };
+  if (d.mod === "projector") S.half = d.zoom || 20;
+  return S;
 }
 const cdsOf = d => K_STD * HEADS[d.head].ws * Math.pow(2, d.stops) * (MODS[d.mod] || MODS.softbox).eff;
 function powerLabel(d) {
@@ -87,7 +93,7 @@ const gelNote = d => GELS[d.gel] && GELS[d.gel].rgb ? ` · ${GELS[d.gel].label.s
 const lightTitle = d => d.head === "reflector" ? `${SURFACES[d.surface || "white"].label} reflector`
   : d.head === "flag" ? `Black flag · ${(FLAG_SIZES[d.dim] || FLAG_SIZES.m)[2]}`
   : d.head === "scrim" ? `Scrim · ${(SILKS[d.silk] || SILKS.full).label} silk · ${(SCRIM_SIZES[d.dim] || SCRIM_SIZES.m)[2]}`
-  : d.head === "vflat" ? `V-flat · ${d.surface === "black" ? "black side" : "white side"}` : `${HEADS[d.head].short} · ${spec(d).short}${d.grid && spec(d).grid ? " + grid" : ""}${gelNote(d)}`;
+  : d.head === "vflat" ? `V-flat · ${d.surface === "black" ? "black side" : "white side"}` : `${HEADS[d.head].short} · ${spec(d).short}${d.gobo && GOBOS[d.gobo] ? " · " + GOBOS[d.gobo].label : ""}${d.grid && spec(d).grid ? " + grid" : ""}${gelNote(d)}`;
 
 const ICONS = {
   strobe: '<rect x="3" y="8" width="11" height="8" rx="1.5"/><path d="M14 9l6-3v12l-6-3"/><path d="M7 4v2M10 4v2"/>',
@@ -112,16 +118,17 @@ const view = $("#view");
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMapping = THREE.CustomToneMapping;   // see optics.js
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;   // filtered shadows: no light bleeding, small shadows (nose, jaw) stay clean
+renderer.shadowMap.type = THREE.PCFShadowMap;   // the soft edges come from optics.js
 renderer.shadowMap.autoUpdate = false;
 renderer.autoClear = false;
 view.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 const BG = new THREE.Color(0x0b0b0c);
-scene.background = BG;
+scene.background = new THREE.Color(0);
+const overlay = new THREE.Scene();   // handles, rings and grid: drawn on top, crisp, without redrawing the set
 
 const LAYER_DIAGRAM = 1, LAYER_HELPER = 3;
 const studioCam = new THREE.PerspectiveCamera(42, 1, .02, 80);
@@ -148,7 +155,7 @@ orbitTop.enabled = false;
 const gizmo = new TransformControls(studioCam, renderer.domElement);
 gizmo.setSpace("world"); gizmo.setSize(.85);
 const gizmoHelper = gizmo.getHelper();   // stays on layer 0: the gizmo's own raycaster only sees layer 0
-scene.add(gizmoHelper);
+overlay.add(gizmoHelper);
 
 const hemi = new THREE.HemisphereLight(0xffffff, 0x9a9a9a, 0);   // room light + flash bouncing round the studio
 scene.add(hemi);
@@ -185,10 +192,10 @@ scene.add(floor);
 {
   const grid = new THREE.GridHelper(12, 24, 0x555555, 0x2c2c2e);
   grid.position.y = .01; grid.material.transparent = true; grid.material.opacity = .55;
-  grid.layers.set(LAYER_DIAGRAM); scene.add(grid);
+  grid.material.toneMapped = false; grid.layers.set(LAYER_DIAGRAM); overlay.add(grid);
   for (const r of [1, 2, 3]) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(r - .006, r + .006, 96), new THREE.MeshBasicMaterial({ color: 0x8c8b88, transparent: true, opacity: .35 }));
-    ring.rotation.x = -Math.PI / 2; ring.position.y = .012; ring.layers.set(LAYER_DIAGRAM); scene.add(ring);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r - .006, r + .006, 96), new THREE.MeshBasicMaterial({ color: 0x8c8b88, transparent: true, opacity: .35, toneMapped: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = .012; ring.layers.set(LAYER_DIAGRAM); overlay.add(ring);
   }
 }
 
@@ -200,8 +207,8 @@ const M = {
   hair:     new THREE.MeshPhysicalMaterial({ color: 0x1a1310, roughness: .42, sheen: .8, sheenRoughness: .35, sheenColor: new THREE.Color(0x8a7466), side: THREE.DoubleSide }),
   cloth:    new THREE.MeshPhysicalMaterial({ color: 0x8e8a84, roughness: .9, sheen: .4, sheenRoughness: .8, sheenColor: new THREE.Color(0xffffff) }),
   pants:    new THREE.MeshStandardMaterial({ color: 0x2a2b30, roughness: .85 }),
-  metalBlk: new THREE.MeshStandardMaterial({ color: 0x1a1a1b, metalness: .7, roughness: .35 }),
-  stand:    new THREE.MeshStandardMaterial({ color: 0x222224, metalness: .6, roughness: .45 }),
+  metalBlk: new THREE.MeshStandardMaterial({ color: 0x262628, metalness: .15, roughness: .4 }),
+  stand:    new THREE.MeshStandardMaterial({ color: 0x6a6a70, metalness: .1, roughness: .5 }),
   rubber:   new THREE.MeshStandardMaterial({ color: 0x121213, roughness: .7 }),
   velvet:   new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: 1 }),
   bunIn:    new THREE.MeshStandardMaterial({ color: 0xe3c08a, roughness: .9 }),
@@ -216,18 +223,22 @@ const M = {
   iris:     new THREE.MeshPhysicalMaterial({ color: 0x24160d, roughness: .05, clearcoat: 1, clearcoatRoughness: 0 }),
   steel:    new THREE.MeshStandardMaterial({ color: 0xdedede, metalness: 1, roughness: .16 }),
   gold:     new THREE.MeshStandardMaterial({ color: 0xe2b25c, metalness: 1, roughness: .14 }),
-  glass:    new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .03, metalness: 0, clearcoat: 1, transparent: true, opacity: .22, depthWrite: false }),
+  glass:    new THREE.MeshPhysicalMaterial({ color: 0x0c0f11, roughness: .03, metalness: 0, clearcoat: 1, transparent: true, opacity: 1, depthWrite: false }),
   perfume:  new THREE.MeshPhysicalMaterial({ color: 0xf0a860, roughness: .08, transmission: .7, thickness: .03, ior: 1.36, attenuationColor: new THREE.Color(0xc96a1b), attenuationDistance: .04 }),
   diamond:  new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0, transmission: 1, thickness: .006, ior: 2.42, dispersion: 4 }),
   dial:     new THREE.MeshPhysicalMaterial({ color: 0x1d3c63, roughness: .3, metalness: .3, clearcoat: 1 }),
   ceramic:  new THREE.MeshPhysicalMaterial({ color: 0xf4f2ee, roughness: .25, clearcoat: .6 }),
   table:    new THREE.MeshPhysicalMaterial({ color: 0x0b0b0c, roughness: .06, clearcoat: 1 }),
 };
+// clear in the middle, solid at the edges: dark outlines in front of a bright background, bright ones in front of a dark background
+M.glass.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>",
+  "diffuseColor.a = mix( 0.06, 0.97, pow( 1.0 - abs( dot( normal, normalize( vViewPosition ) ) ), 1.2 ) );\n#include <opaque_fragment>"); };
 const GLOSSY_MATS = [M.iris, M.steel, M.gold, M.glass, M.perfume, M.diamond, M.dial, M.ceramic, M.table, M.bun, M.tomato, M.cheese];
+const SHARED_MATS = new Set([M.metalBlk, M.stand, M.rubber, M.velvet]);   // also used by the gear
 const TABLES = {
   black:  { label: "Black acrylic", color: "#0b0b0c", rough: .06, clear: 1 },
   white:  { label: "White",         color: "#eeeeec", rough: .45, clear: .2 },
-  wood:   { label: "Wood",          color: "#7a5232", rough: .55, clear: .25 },
+  wood:   { label: "Wood",          color: "#7a5232", rough: .72, clear: .06 },
   marble: { label: "Marble",        color: "#d8d4cd", rough: .2,  clear: .8 },
 };
 
@@ -348,31 +359,47 @@ const ARM0 = [0, 6, 0, 10], LEG0 = [0, 2, 0];
 const POSES = {
   front:      { group: "Catalogue", label: "Front · relaxed" },
   weight:     { group: "Catalogue", label: "Weight on one leg", hip: { z: 5, shift: .025 }, spine: { z: -6 }, neck: { z: 3 }, legs: { L: [0, -4, 0], R: [-6, -2, 16] } },
-  scurve:     { group: "Catalogue", label: "S-curve", hip: { z: 8, y: -8, shift: .045 }, spine: { z: -11, y: 10 }, neck: { z: 6, y: -8 },
+  scurve:     { group: "Catalogue", label: "S-curve", face: "dreamy", hip: { z: 8, y: -8, shift: .045 }, spine: { z: -11, y: 10 }, neck: { z: 6, y: -8 },
                 arms: { L: [4, 12, 10, 22], R: [-4, 14, 0, 18] }, legs: { L: [0, -5, 0], R: [6, -6, 20] } },
   threeq:     { group: "Catalogue", label: "Three-quarter turn", hip: { y: 38, z: 4, shift: .02 }, spine: { y: 4, z: -4 }, neck: { y: -28 }, legs: { L: [0, -3, 0], R: [-8, -2, 14] } },
-  profile:    { group: "Catalogue", label: "Side profile", hip: { y: 85 }, neck: { y: -6 }, arms: { L: [4, 4, 0, 12], R: [-4, 4, 0, 12] } },
-  over:       { group: "Catalogue", label: "Over the shoulder", hip: { y: 150, z: 4 }, spine: { y: 18 }, neck: { y: -62, z: -6 }, legs: { L: [0, -3, 0], R: [-6, -2, 14] } },
+  profile:    { group: "Catalogue", label: "Side profile", face: "neutral", gaze: "ahead", hip: { y: 85 }, neck: { y: -6 }, arms: { L: [4, 4, 0, 12], R: [-4, 4, 0, 12] } },
+  over:       { group: "Catalogue", label: "Over the shoulder", face: "confident", hip: { y: 150, z: 4 }, spine: { y: 18 }, neck: { y: -62, z: -6 }, legs: { L: [0, -3, 0], R: [-6, -2, 14] } },
   back:       { group: "Catalogue", label: "Back view", hip: { y: 180 } },
   handhip:    { group: "Catalogue", label: "Hand on hip", hip: { z: 4, shift: .02 }, spine: { z: -4 }, arms: { L: [15, 58, 102, 116] }, legs: { L: [0, -3, 0], R: [-5, -1, 12] } },
-  handships:  { group: "Catalogue", label: "Hands on hips", arms: { L: [18, 57, 106, 113], R: [18, 57, 106, 113] }, legs: { L: [0, 5, 0], R: [0, 5, 0] } },
+  handships:  { group: "Catalogue", label: "Hands on hips", face: "confident", arms: { L: [18, 57, 106, 113], R: [18, 57, 106, 113] }, legs: { L: [0, 5, 0], R: [0, 5, 0] } },
   pocket:     { group: "Catalogue", label: "Hand in pocket", hip: { z: -4, shift: -.02 }, spine: { z: 4 }, arms: { R: [-12, 19, 46, 69] }, legs: { R: [0, -3, 0], L: [-6, -1, 14] } },
   pockets:    { group: "Catalogue", label: "Hands in pockets", arms: { L: [-11, 15, 44, 65], R: [-11, 15, 44, 65] }, neck: { y: 8 } },
   crossbody:  { group: "Catalogue", label: "Cross-body arm", arms: { R: [19, -21, 89, 60], L: [6, 4, 10, 30] }, hip: { y: 12 }, neck: { y: -10 } },
-  crossed:    { group: "Catalogue", label: "Arms crossed", arms: { L: [20, -12, 88, 90], R: [17, 5, 84, 106] }, legs: { L: [0, 5, 0], R: [0, 5, 0] } },
-  walk:       { group: "Catalogue", label: "Walking", dy: -.025, hip: { y: -6 }, spine: { y: 9 }, arms: { L: [-16, 6, 0, 14], R: [20, 6, 0, 22] }, legs: { L: [18, 1, 6], R: [-16, 1, 22] } },
+  crossed:    { group: "Catalogue", label: "Arms crossed", face: "confident", arms: { L: [20, -12, 88, 90], R: [17, 5, 84, 106] }, legs: { L: [0, 5, 0], R: [0, 5, 0] } },
+  walk:       { group: "Catalogue", label: "Walking", face: "confident", dy: -.025, hip: { y: -6 }, spine: { y: 9 }, arms: { L: [-16, 6, 0, 14], R: [20, 6, 0, 22] }, legs: { L: [18, 1, 6], R: [-16, 1, 22] } },
   legcross:   { group: "Catalogue", label: "Legs crossed (standing)", hip: { z: 4, shift: .02 }, spine: { z: -4 }, legs: { L: [0, -2, 0], R: [-4, -13, 8] } },
-  chin:       { group: "Editorial", label: "Hand to chin", neck: { x: 6, y: -6 }, arms: { R: [56, -6, 56, 136], L: [26, 8, 60, 100] } },
-  hair:       { group: "Editorial", label: "Hand in hair", neck: { z: 9, x: -4 }, hip: { z: -4, shift: -.02 }, spine: { z: 5 }, arms: { L: [36, 155, -60, 113] }, legs: { R: [0, -3, 0], L: [-6, -1, 14] } },
+  chin:       { group: "Editorial", label: "Hand to chin", face: "confident", neck: { x: 6, y: -6 }, arms: { R: [56, -6, 56, 136], L: [26, 8, 60, 100] } },
+  hair:       { group: "Editorial", label: "Hand in hair", face: "dreamy", neck: { z: 9, x: -4 }, hip: { z: -4, shift: -.02 }, spine: { z: 5 }, arms: { L: [36, 155, -60, 113] }, legs: { R: [0, -3, 0], L: [-6, -1, 14] } },
   collar:     { group: "Editorial", label: "Adjusting the collar", neck: { x: 8, y: 10 }, arms: { L: [52, -1, 46, 150], R: [58, 4, 50, 144] } },
-  behind:     { group: "Editorial", label: "Hands behind back", spine: { x: -3 }, arms: { L: [6, 14, 125, 92], R: [6, 14, 125, 92] } },
-  lookdown:   { group: "Editorial", label: "Looking down", neck: { x: 26 }, spine: { x: 4 }, hip: { z: 3, shift: .015 }, legs: { R: [-5, -1, 12] } },
-  lookaway:   { group: "Editorial", label: "Looking away", hip: { y: 14 }, neck: { y: 42, x: -5 }, legs: { R: [-5, -1, 12] } },
+  behind:     { group: "Editorial", label: "Hands behind back", face: "smile", spine: { x: -3 }, arms: { L: [6, 14, 125, 92], R: [6, 14, 125, 92] } },
+  lookdown:   { group: "Editorial", label: "Looking down", face: "dreamy", gaze: "down", neck: { x: 26 }, spine: { x: 4 }, hip: { z: 3, shift: .015 }, legs: { R: [-5, -1, 12] } },
+  lookaway:   { group: "Editorial", label: "Looking away", face: "soft", gaze: "ahead", hip: { y: 14 }, neck: { y: 42, x: -5 }, legs: { R: [-5, -1, 12] } },
   seated:     { group: "Seated", label: "Seated on a stool", dy: -.2, stool: true, spine: { x: 4 }, arms: { L: [17, -12, -8, 38], R: [17, -12, -8, 38] }, legs: { L: [74, 5, 92], R: [74, 5, 92] } },
-  seatedlean: { group: "Seated", label: "Seated · leaning in", dy: -.2, stool: true, spine: { x: 26 }, neck: { x: -18 }, arms: { L: [29, 15, 48, 65], R: [31, 14, 49, 56] }, legs: { L: [74, 5, 92], R: [70, 8, 100] } },
-  floor:      { group: "Seated", label: "On the floor · head down", sit: .045, spine: { x: 34 }, neck: { x: 34 }, arms: { L: [44, 0, 38, 44], R: [44, 0, 38, 44] }, legs: { L: [131, 9, 82], R: [126, 11, 73] } },
-  floorup:    { group: "Seated", label: "On the floor · looking up", sit: .045, spine: { x: 24 }, neck: { x: -26 }, arms: { L: [44, 0, 38, 44], R: [44, 0, 38, 44] }, legs: { L: [131, 9, 82], R: [126, 11, 73] } },
+  seatedlean: { group: "Seated", label: "Seated · leaning in", face: "confident", dy: -.2, stool: true, spine: { x: 26 }, neck: { x: -18 }, arms: { L: [29, 15, 48, 65], R: [31, 14, 49, 56] }, legs: { L: [74, 5, 92], R: [70, 8, 100] } },
+  floor:      { group: "Seated", label: "On the floor · head down", face: "sad", gaze: "down", sit: .045, spine: { x: 34 }, neck: { x: 34 }, arms: { L: [44, 0, 38, 44], R: [44, 0, 38, 44] }, legs: { L: [131, 9, 82], R: [126, 11, 73] } },
+  floorup:    { group: "Seated", label: "On the floor · looking up", face: "soft", sit: .045, spine: { x: 24 }, neck: { x: -26 }, arms: { L: [44, 0, 38, 44], R: [44, 0, 38, 44] }, legs: { L: [131, 9, 82], R: [126, 11, 73] } },
   seatedturn: { group: "Seated", label: "Seated · turned", dy: -.2, stool: true, hip: { y: 40 }, spine: { y: 6 }, neck: { y: -36 }, arms: { L: [23, -12, 0, 26], R: [18, -9, -15, 28] }, legs: { L: [74, 5, 92], R: [68, 4, 100] } },
+  // expressive and action poses, after common pose-reference photos
+  cheek:      { group: "Expressive", label: "Hand to cheek", face: "surprised", neck: { z: -5 }, hands: { L: "open" }, arms: { L: [67, 15, 21, 133] } },
+  underchin:  { group: "Expressive", label: "Hands under chin", face: "soft", neck: { x: -3 }, hands: { L: "soft", R: "soft" }, arms: { L: [64, 24, 45, 136], R: [64, 24, 45, 136] } },
+  onhead:     { group: "Expressive", label: "Hands on head", face: "dreamy", hip: { z: 5, shift: .025 }, spine: { z: -6 }, legs: { L: [0, -4, 0], R: [-6, -2, 16] }, hands: { L: "soft", R: "soft" }, arms: { L: [-13, 143, -94, 95], R: [-13, 139, -94, 96] } },
+  neckhand:   { group: "Expressive", label: "Hand on neck", face: "soft", gaze: "down", neck: { x: 8, z: 7 }, hands: { R: "soft" }, arms: { R: [98, 38, 34, 150] } },
+  heart:      { group: "Expressive", label: "Hand on heart", face: "closed", neck: { x: 6 }, hands: { R: "open" }, arms: { R: [30, 16, 60, 119] } },
+  tie:        { group: "Expressive", label: "Adjusting a tie", face: "confident", neck: { x: -3, y: 10 }, arms: { L: [35, 23, 45, 128], R: [30, 25, 46, 130] } },
+  shrug:      { group: "Expressive", label: "Shrug", face: "surprised", neck: { z: 7 }, hands: { L: "open", R: "open" }, arms: { L: [2, 24, -34, 77], R: [2, 25, -34, 78] } },
+  wave:       { group: "Expressive", label: "Waving hello", face: "smile", neck: { z: -4 }, hands: { R: "open" }, arms: { L: [15, 58, 102, 116], R: [50, 60, -15, 105] } },
+  pointing:   { group: "Dance & action", label: "Pointing away", face: "confident", gaze: "ahead", neck: { y: 24 }, hip: { z: -3, shift: -.015 }, hands: { L: "point" }, arms: { L: [14, 82, 0, 4], R: [15, 58, 102, 116] }, legs: { L: [0, 6, 0], R: [0, 3, 0] } },
+  power:      { group: "Dance & action", label: "Power stance", face: "confident", neck: { x: -5 }, arms: { L: [18, 57, 106, 113], R: [18, 57, 106, 113] }, legs: { L: [0, 15, 0], R: [0, 15, 0] } },
+  flamenco:   { group: "Dance & action", label: "Arms raised, wrists crossed", face: "closed", hip: { z: 7, shift: .035 }, spine: { z: -9 }, neck: { z: 5, y: 18 }, legs: { L: [0, -4, 0], R: [4, -5, 18] }, hands: { L: "soft", R: "soft" }, arms: { L: [169, -13, 88, 22], R: [166, 0, 87, 38] } },
+  lunge:      { group: "Dance & action", label: "Deep lunge", face: "fierce", spine: { x: 8 }, hip: { y: 10 }, neck: { y: -8 }, legs: { L: [66, 3, 68], R: [-40, 3, 26] }, hands: { L: "fist", R: "fist" }, arms: { L: [-24, 12, 0, 30], R: [58, 33, 45, 76] } },
+  fists:      { group: "Dance & action", label: "Fighter stance", face: "fierce", hip: { y: -24 }, spine: { x: 8 }, neck: { y: 20, x: -4 }, legs: { L: [18, 6, 20], R: [-16, 8, 20] }, hands: { L: "fist", R: "fist" }, arms: { L: [58, 12, 10, 106], R: [50, 6, 28, 117] } },
+  kneehug:    { group: "Seated", label: "Hugging a knee", face: "soft", dy: -.2, stool: true, spine: { x: 24 }, neck: { x: -16 }, legs: { L: [116, 0, 126], R: [74, 5, 92] }, arms: { L: [65, 6, 69, 20], R: [65, -16, 67, 9] } },
+  legscrossed:{ group: "Seated", label: "Seated, legs crossed", face: "confident", dy: -.2, stool: true, spine: { x: 2 }, legs: { L: [74, 3, 86], R: [88, -17, 72] }, arms: { L: [26, -4, 30, 58], R: [24, -6, 24, 52] } },
 };
 function applyPose(g, id) {
   const P = POSES[id] || POSES.front, J = g.userData.joints;
@@ -410,19 +437,23 @@ function loadPerson(kind) {
     const { FBXLoader } = await import("three/addons/loaders/FBXLoader.js");
     const obj = await new FBXLoader().loadAsync(P.file);
     const tl = new THREE.TextureLoader();
-    const tex = (f, srgb) => { const t = tl.load(P.tex + f); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; };
+    const pics = {};   // wait for every picture: a material drawn before its picture arrives is black
+    await Promise.all(["_body_color.jpg", "_body_normal.jpg", "_head_color.jpg", "_head_normal.jpg", "_opacity_color.webp"].map(async f => { pics[f] = await tl.loadAsync(P.tex + f); }));
+    const tex = (f, srgb) => { const t = pics[f]; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; };
     const mats = {
       body: new THREE.MeshPhysicalMaterial({ map: tex("_body_color.jpg", 1), normalMap: tex("_body_normal.jpg"), roughness: .7, sheen: .25, sheenRoughness: .8, sheenColor: new THREE.Color(.6, .55, .5) }),
       head: new THREE.MeshPhysicalMaterial({ map: tex("_head_color.jpg", 1), normalMap: tex("_head_normal.jpg"), roughness: .5, specularIntensity: .55, sheen: .3, sheenRoughness: .55, sheenColor: new THREE.Color(1, .72, .62) }),
-      hair: new THREE.MeshStandardMaterial({ map: tex("_opacity_color.webp", 1), alphaTest: .4, side: THREE.DoubleSide, roughness: .55 }),
+      hair: new THREE.MeshStandardMaterial({ map: tex("_opacity_color.webp", 1), alphaTest: .4, side: THREE.DoubleSide, roughness: .5 }),
     };
     // the eyes get their own wet, mirror-like surface so the catchlights show the real shape of each light
     mats.eye = new THREE.MeshPhysicalMaterial({ map: mats.head.map, roughness: .07, specularIntensity: 1, envMap: cubeFull.texture, envMapIntensity: 1.4 });
+    mats.mouth = new THREE.MeshStandardMaterial({ map: mats.head.map, color: new THREE.Color(2.6, 2.4, 2.3), roughness: .6, envMapIntensity: 0 });
     GLOSSY_MATS.push(mats.eye);
+    markSubject(mats.mouth); markSubject(mats.head, "SKIN"); markSubject(mats.hair, "HAIR"); [mats.body, mats.eye].forEach(m => markSubject(m));
     obj.traverse(m => {
       if (!m.isMesh) return;
       m.material = (Array.isArray(m.material) ? m.material : [m.material]).map(x => /opacity/i.test(x.name) ? mats.hair : /head/i.test(x.name) ? mats.head : mats.body);
-      if (m.isSkinnedMesh) splitEyes(m, mats.eye);
+      if (m.isSkinnedMesh) splitEyes(m, mats.eye, mats.mouth, mats.head);
       m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.keepGeo = true;
     });
     obj.scale.setScalar(.01); obj.animations = [];
@@ -447,13 +478,15 @@ function loadPerson(kind) {
       add(k + "_Foot", ["foot", s], I);
     }
     // relax the fingers: a gentle curl towards the thumb instead of the flat bind pose
+    const fingers = {};
     for (const k of ["L", "R"]) {
       const lat = wp(B(k + "_Finger1")).sub(wp(B(k + "_Finger4"))).normalize(), thumb = B(k + "_Finger02") || B(k + "_Finger0");
       for (const f of [1, 2, 3, 4]) [[f + "", 14 + f * 3], [f + "1", 22], [f + "2", 14]].forEach(([n, deg]) => {
         const b = B(k + "_Finger" + n); if (!b) return;
         const ax = lat.clone().applyQuaternion(wq(b).invert()), q0 = b.quaternion.clone(), tip = b.children[0] || b;
         const tryDeg = d => { b.quaternion.copy(q0).multiply(new THREE.Quaternion().setFromAxisAngle(ax, rad(d))); obj.updateMatrixWorld(true); return wp(tip).distanceTo(wp(thumb)); };
-        tryDeg(tryDeg(deg) < tryDeg(-deg) ? deg : -deg);
+        const d = tryDeg(deg) < tryDeg(-deg) ? deg : -deg; tryDeg(d);
+        (fingers[k] = fingers[k] || []).push({ b, f, q0, ax, d });
       });
       const t1 = B(k + "_Finger01"); if (t1) { t1.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(lat.clone().applyQuaternion(wq(t1).invert()), rad(k === "L" ? 8 : -8))); }
     }
@@ -461,27 +494,36 @@ function loadPerson(kind) {
     const feet = ["L_Foot", "R_Foot", "L_Toe0", "R_Toe0"].map(B).filter(Boolean);
     const rig = { obj, map, root: B("") || B("Pelvis").parent, pelvis: B("Pelvis"), head: B("Head"), eyes: [B("LEye"), B("REye")].filter(Boolean), feet,
       bind: map.map(m => [m.bone, m.bone.quaternion.clone()]), pelvis0: wp(B("Pelvis")), foot0: Math.min(...feet.map(f => wp(f).y)), height: new THREE.Box3().setFromObject(obj).max.y };
-    rig.rootBind = rig.root.position.clone();
+    rig.rootBind = rig.root.position.clone(); rig.fingers = fingers;
+    // the face: remember each small bone at rest, and how to turn "millimetres up / out / forward" into its own directions
+    rig.face = {};
+    for (const n in bone) if (/^(L|R|M)(Mouth|Cheek|Inner|Outer|Upper|UpperLip|Bottom|Jaw|Eye|Middle|Nose|Masseter|Caninus)/.test(n)) {
+      const b = bone[n], toLocal = new THREE.Matrix3().setFromMatrix4(b.parent.matrixWorld).invert();
+      rig.face[n] = { b, p0: b.position.clone(), q0: b.quaternion.clone(), toLocal, w0: wq(b), at: wp(b) };
+    }
+    rig.headW0 = wq(B("Head")); rig.lidTop = 36; rig.lidBot = 12;
     rigs[kind] = rig;
     return rig;
   })();
 }
 // move the triangles skinned to the eye bones into a material group of their own
-function splitEyes(mesh, eyeMat) {
+function splitEyes(mesh, eyeMat, mouthMat, headMat) {
   const geo = mesh.geometry, idx = geo.index, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
   const eyeBones = new Set(mesh.skeleton.bones.map((b, i) => /[LR]Eye$/.test(b.name) ? i : -1).filter(i => i >= 0));
   if (!si || !eyeBones.size) return;
   const isEye = v => { let w = 0; for (let k = 0; k < 4; k++) if (eyeBones.has(si.getComponent(v, k))) w += sw.getComponent(v, k); return w > .5; };
   const src = idx ? idx.array : Array.from({ length: geo.attributes.position.count }, (_, i) => i);   // the FBX loader gives unindexed triangles
-  const mats = mesh.material, eyeI = mats.length, out = [], groups = [], eyeTris = [];
+  const mats = mesh.material, eyeI = mats.length, out = [], groups = [], eyeTris = [], mouthTris = [], uv = geo.attributes.uv;
+  const inMouth = v => uv.getX(v) < .205 && uv.getY(v) < .385;   // teeth, tongue and gums sit in this corner of the head picture
   for (const gr of geo.groups.length ? geo.groups : [{ start: 0, count: src.length, materialIndex: 0 }]) {
     const keep = [];
     for (let t = gr.start; t < gr.start + gr.count; t += 3) {
       const tri = [src[t], src[t + 1], src[t + 2]];
-      (!(mats[gr.materialIndex].alphaTest > 0) && tri.every(isEye) ? eyeTris : keep).push(...tri);
+      (!(mats[gr.materialIndex].alphaTest > 0) && tri.every(isEye) ? eyeTris : mats[gr.materialIndex] === headMat && tri.every(inMouth) ? mouthTris : keep).push(...tri);
     }
     groups.push({ start: out.length, count: keep.length, materialIndex: gr.materialIndex }); out.push(...keep);
   }
+  groups.push({ start: out.length, count: mouthTris.length, materialIndex: eyeI + 1 }); out.push(...mouthTris);
   if (!eyeTris.length) return;
   // the eyeballs have no corneal bulge: bend their normals so the front behaves like a cornea (about 1.6× the curvature),
   // which keeps the reflections of the lights over the iris, where real catchlights sit
@@ -499,21 +541,25 @@ function splitEyes(mesh, eyeMat) {
   nor.needsUpdate = true;
   groups.push({ start: out.length, count: eyeTris.length, materialIndex: eyeI }); out.push(...eyeTris);
   geo.setIndex(out); geo.clearGroups(); groups.forEach(g => geo.addGroup(g.start, g.count, g.materialIndex));
-  mesh.material = [...mats, eyeMat];
+  mesh.material = [...mats, eyeMat, mouthMat];
 }
 function attachPerson(g, rig) {
   if (rig.obj.parent) rig.obj.parent.remove(rig.obj);
   g.add(rig.obj); g.userData.rig = rig;
-  g.userData.joints.root.traverse(o => { if (o.isMesh) o.visible = false; });   // hide the puppet, keep the stool
-  rig.obj.traverse(o => { if (o.isMesh) o.userData.pick = { kind: "subject" }; });
+  g.userData.joints.root.traverse(o => { if (o.isMesh) { o.visible = false; o.userData.proxy = true; o.userData.pick = { kind: "subject" }; } });   // hide the puppet (it still answers clicks, far quicker than the real skin), keep the stool
+  rig.obj.traverse(o => { if (o.isMesh) o.userData.pick = null; });
   if (g.userData.pose) posePerson(g, POSES[g.userData.pose] || POSES.front);
 }
-function personReady() { syncScene(); syncCamera(); updateLighting(); envDirty = dirty = true; }
+function personReady() {
+  // clothes and skin lie close together: casting from their outer side keeps the shadows between them clean
+  Object.values(rigs).forEach(R => R.obj && R.obj.traverse(o => { if (o.isSkinnedMesh) for (const m of [].concat(o.material)) if (m.side === THREE.FrontSide) m.shadowSide = THREE.FrontSide; }));
+  castV++; syncScene(); syncCamera(); updateLighting(); envDirty = dirty = true; }
 function posePerson(g, P) {
   const R = g.userData.rig, J = g.userData.joints, obj = R.obj;
   obj.position.set(0, 0, 0); obj.quaternion.identity();
   for (const [b, q] of R.bind) b.quaternion.copy(q);
   R.root.position.copy(R.rootBind);
+  applyHands(R, P.hands); applyFace(R, poseFace());
   g.updateMatrixWorld(true);
   const gq = g.getWorldQuaternion(new THREE.Quaternion()), gqi = gq.clone().invert();
   const jq = ([n, s]) => gqi.clone().multiply((s === undefined ? J[n] : J[n][s]).getWorldQuaternion(new THREE.Quaternion()));
@@ -535,6 +581,52 @@ function posePerson(g, P) {
   const eyes = R.eyes.length ? R.eyes.map(local).reduce((a, b) => a.add(b)).multiplyScalar(1 / R.eyes.length) : local(R.head).add(V3(0, .08, .06));
   const fwd = eyes.clone().sub(local(R.head)).setY(0).normalize();
   g.userData.aim = eyes.sub(fwd.multiplyScalar(.045));
+}
+
+// hand shapes: how far each finger curls, compared with a relaxed hand
+const HANDS = { relaxed: () => 1, open: () => .1, fist: () => 3.6, point: f => f === 1 ? .1 : 3.6, soft: f => .5 + f * .35 };
+function applyHands(R, hands = {}) {
+  for (const k of ["L", "R"]) for (const { b, f, q0, ax, d } of R.fingers[k] || []) b.quaternion.copy(q0).multiply(new THREE.Quaternion().setFromAxisAngle(ax, rad(d * (HANDS[hands[k]] || HANDS.relaxed)(f))));
+}
+
+/* Expressions and eyes */
+const poseFace = () => FACES[state.subject.face] ? state.subject.face : (POSES[state.subject.pose] || POSES.front).face || "soft";
+function applyFace(R, id) {
+  const F = FACES[id] || FACES.neutral, face = R.face, v = V3();
+  for (const n in face) { const f = face[n]; f.b.position.copy(f.p0); f.b.quaternion.copy(f.q0); }
+  // the skin follows each bone only part of the way, so push the bones further than the skin should go
+  const gain = n => /Mouth|Lip|lip/.test(n) ? 1.75 : /Cheek/.test(n) ? 2 : 1.35;
+  const move = (n, d, k = 1) => { const f = face[n]; if (f && d) f.b.position.add(v.set(d[0] * k, d[1], d[2]).multiplyScalar(.001 * gain(n)).applyMatrix3(f.toLocal)); };
+  const turnX = (n, a) => { const f = face[n]; if (f) f.b.quaternion.copy(f.q0).multiply(new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0).applyQuaternion(f.w0.clone().invert()), rad(a))); };
+  for (const [k, sd] of [["L", 1], ["R", -1]]) for (const src of [F, F.one && F.one.side === sd ? F.one : null]) if (src)
+    for (const part of ["MouthCorner", "Cheek", "Upperlip", "MouthBottom", "InnerEyebrow", "OuterEyebrow"]) move(k + part, src[part], sd);
+  move("MUpperLip", F.UpperLipM); move("MBottomLip", F.BottomLipM);
+  if (F.InnerEyebrow) move("MMiddleEyebrow", [0, F.InnerEyebrow[1] * .7, F.InnerEyebrow[2] * .5]);
+  if (F.jaw) turnX("MJaw", F.jaw * 22);
+  // eyelids slide over the eyeball: swing each one round the centre of the eye
+  const lid = (n, e, a) => { const f = face[n], c = face[e]; if (!f || !c) return; turnX(n, a);
+    const o = f.at.clone().sub(c.at), t = o.clone().applyAxisAngle(V3(1, 0, 0), rad(a)).sub(o); f.b.position.add(t.applyMatrix3(f.toLocal)); };
+  for (const k of ["L", "R"]) { const c = F.lids || 0; lid(k + "EyeBlinkTop", k + "Eye", c * R.lidTop); lid(k + "EyeBlinkBottom", k + "Eye", -Math.max(0, c) * R.lidBot); }
+  R.obj.updateMatrixWorld(true);
+}
+// turn the eyes (within what eyes can do) towards the lens, or where asked
+function lookAt() {
+  const R = subject && subject.userData.rig; if (!R || R.obj.parent !== subject) return;
+  const head = R.head.getWorldQuaternion(new THREE.Quaternion()).multiply(R.headW0.clone().invert()), g = state.subject.gaze || (POSES[state.subject.pose] || {}).gaze || "camera";
+  let yaw = 0, pitch = 0;
+  if (g === "camera") {
+    const c = state.camera, eye = R.eyes[0].getWorldPosition(V3()).add(R.eyes[1].getWorldPosition(V3())).multiplyScalar(.5);
+    const d = V3(c.x, c.y, c.z).sub(eye).applyQuaternion(head.clone().invert());
+    yaw = deg(Math.atan2(d.x, d.z)); pitch = deg(Math.atan2(d.y, Math.hypot(d.x, d.z)));
+    if (Math.abs(yaw) > 62) yaw = pitch = 0;   // the camera is out of reach: look ahead
+  } else { yaw = g === "left" ? -24 : g === "right" ? 24 : 0; pitch = g === "up" ? 16 : g === "down" ? -18 : 0; }
+  yaw = clamp(yaw, -30, 30); pitch = clamp(pitch, -20, 18);
+  const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(-pitch), rad(yaw), 0, "YXZ"));
+  for (const n of ["LEye", "REye"]) {
+    const f = R.face[n]; if (!f) continue;
+    f.b.quaternion.copy(f.b.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(head.clone().multiply(turn).multiply(f.w0)));
+    f.b.updateMatrixWorld(true);
+  }
 }
 
 /* Products sit on a studio table */
@@ -744,7 +836,9 @@ let selected = null;
 let solo = null;
 let viewMode = "studio";
 let showLabels = true, showBeams = false;
-let dirty = true, envDirty = true;
+let dirty = true, envDirty = true;      // the scene changed
+let moved = false, redraw = false;      // only the viewpoint moved · only the handles or labels changed
+const mainPic = new Picture(isMobile() ? 14 : 20), shotPic = new Picture(isMobile() ? 12 : 16);
 
 const aimPoint = () => subject ? subject.userData.aim.clone().applyAxisAngle(V3(0, 1, 0), rad(state.subject.turn)) : V3(0, 1.2, 0);
 const backdropAim = l => V3(clamp(l.x * .25, -2, 2), 1.3, SWEEP.back + .05);
@@ -760,13 +854,13 @@ function featherAim(d, target) {
    ========================================================================= */
 const fixtures = new Map();
 const headMats = {
-  godox: new THREE.MeshStandardMaterial({ color: 0x2a2a2d, metalness: .35, roughness: .5 }),
-  elinchrom: new THREE.MeshStandardMaterial({ color: 0x0f0f10, metalness: .3, roughness: .4 }),
+  godox: new THREE.MeshStandardMaterial({ color: 0x5a5a60, metalness: .1, roughness: .5 }),
+  elinchrom: new THREE.MeshStandardMaterial({ color: 0x48484c, metalness: .1, roughness: .45 }),
 };
 const ringGrey = new THREE.MeshStandardMaterial({ color: 0x8d8d8f, metalness: .8, roughness: .3 });
-const fabricMat = new THREE.MeshStandardMaterial({ color: 0x0e0e0f, roughness: .95, side: THREE.DoubleSide });
+const fabricMat = new THREE.MeshStandardMaterial({ color: 0x3c3c41, roughness: .95, side: THREE.DoubleSide });
 const silverMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, metalness: .9, roughness: .3, side: THREE.DoubleSide });
-const ringMat = new THREE.MeshBasicMaterial({ color: 0xe0102f, transparent: true, opacity: .95, depthWrite: false });
+const ringMat = new THREE.MeshBasicMaterial({ color: 0xe0102f, transparent: true, opacity: .95, depthWrite: false, toneMapped: false });
 const REFL_MATS = {
   white:  new THREE.MeshStandardMaterial({ color: 0xf0f0ee, roughness: .9, side: THREE.DoubleSide }),
   silver: new THREE.MeshStandardMaterial({ color: 0xe8e8e8, metalness: .85, roughness: .28, side: THREE.DoubleSide }),
@@ -774,6 +868,7 @@ const REFL_MATS = {
   black:  new THREE.MeshStandardMaterial({ color: 0x080808, roughness: 1, side: THREE.DoubleSide }),
 };
 
+const GOBO_Z = .2;   // how far in front of the lens the pattern plate sits
 function makeFixtureMesh(d) {
   const S = spec(d), w = S.w, h = S.h, dp = S.depth;
   const g = new THREE.Group(), panels = [];
@@ -793,13 +888,13 @@ function makeFixtureMesh(d) {
     const body = new THREE.CylinderGeometry(.12 / Math.SQRT2, 1 / Math.SQRT2, dp, 4, 1, true);
     body.rotateY(Math.PI / 4); body.rotateX(-Math.PI / 2); body.scale(w, h, 1); body.translate(0, 0, -dp / 2);
     m(body, fabricMat);
-    panels.push(m(new THREE.PlaneGeometry(w, h), emit));
+    panels.push(m(new THREE.PlaneGeometry(w * .985, h * .985), emit, o => o.position.z = -.004));
     strobe(-dp);
   } else if (S.geom === "octa") {
     const body = new THREE.CylinderGeometry(.1, w / 2 / Math.cos(Math.PI / 8), dp, 8, 1, true);
     body.rotateX(-Math.PI / 2); body.translate(0, 0, -dp / 2);
     m(body, fabricMat);
-    panels.push(m(new THREE.CircleGeometry(w / 2, 8), emit, o => o.rotation.z = Math.PI / 8));
+    panels.push(m(new THREE.CircleGeometry(w / 2 * .985, 8), emit, o => { o.rotation.z = Math.PI / 8; o.position.z = -.004; }));
     strobe(-dp);
   } else if (S.geom === "dish") {
     const body = new THREE.CylinderGeometry(.07, w / 2, dp, 40, 1, true); body.rotateX(-Math.PI / 2); body.translate(0, 0, -dp / 2);
@@ -823,6 +918,18 @@ function makeFixtureMesh(d) {
     m(tube, fabricMat);
     panels.push(m(new THREE.CircleGeometry(.028, 24), emit, o => o.position.z = -.005));
     strobe(-dp);
+  } else if (S.geom === "projector") {
+    const tube = new THREE.CylinderGeometry(.05, .06, dp, 32, 1, true); tube.rotateX(-Math.PI / 2); tube.translate(0, 0, -dp / 2);
+    m(tube, headMats.elinchrom);
+    m(new THREE.TorusGeometry(.05, .006, 8, 32), ringGrey);
+    panels.push(m(new THREE.CircleGeometry(.045, 32), emit, o => o.position.z = -.01));
+    strobe(-dp);
+    if (GOBOS[d.gobo]) {   // the cut-out plate slides in front of the lens; its real shadow makes the pattern
+      const half = Math.tan(rad(S.half)) * GOBO_Z * 1.12 + .01;
+      const plate = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, map: goboTexture(d.gobo, d.gsize || 1), alphaTest: .5 });
+      m(new THREE.PlaneGeometry(half * 2, half * 2), plate, o => { o.position.z = GOBO_Z; o.rotation.z = rad(d.grot || 0); o.castShadow = true; o.userData.casts = true; });
+      m(new THREE.BoxGeometry(.012, .012, GOBO_Z), M.metalBlk, o => o.position.set(0, -.05, GOBO_Z / 2));
+    }
   } else if (S.geom === "flag" || S.geom === "scrim") {
     const p = m(new THREE.PlaneGeometry(w, h), S.geom === "flag" ? REFL_MATS.black : new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 1, transparent: true, opacity: .62, side: THREE.DoubleSide, emissive: 0xffffff, emissiveIntensity: 0 }));
     p.castShadow = true; p.userData.casts = true; panels.push(p);
@@ -867,11 +974,11 @@ class Fixture {
   constructor(data) {
     this.id = data.id;
     this.root = new THREE.Group();
-    this.spot = new THREE.SpotLight(0xffffff, 0, 0, rad(60), 1, 2);
+    this.spot = new THREE.SpotLight(0xffffff, 0, 0, rad(60), 1, .1);
     this.spot.castShadow = true;
     this.spot.shadow.mapSize.set(2048, 2048);
-    this.spot.shadow.camera.near = .03; this.spot.shadow.camera.far = 25;
-    this.spot.shadow.bias = -.0002; this.spot.shadow.normalBias = .0015;
+    this.spot.shadow.camera.near = .1; this.spot.shadow.camera.far = 25;
+    this.spot.shadow.autoUpdate = false; this.spot.shadow.needsUpdate = true;   // redrawn only when something that matters to it moves
     this.spot.position.set(0, 0, .02);   // SpotLight starts 1 m up by default: put it on the modifier's face
     this.spot.target = new THREE.Object3D();
     this.rect = new THREE.RectAreaLight(0xffffff, 0, 1, 1);
@@ -882,11 +989,11 @@ class Fixture {
     scene.add(this.stand.group);
     this.ring = new THREE.Mesh(new THREE.RingGeometry(.2, .24, 48), ringMat);
     this.ring.rotation.x = -Math.PI / 2; this.ring.layers.set(LAYER_HELPER); this.ring.visible = false;
-    scene.add(this.ring);
+    overlay.add(this.ring);
     this.beam = new THREE.Mesh((() => { const c = new THREE.ConeGeometry(1, 1, 40, 1, true); c.translate(0, -.5, 0); c.rotateX(-Math.PI / 2); return c; })(),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .06, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .07, depthWrite: false, depthTest: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
     this.beam.layers.set(LAYER_HELPER);
-    this.root.add(this.beam);
+    overlay.add(this.beam);
     this.label = document.createElement("div");
     this.label.className = "lbl";
     $("#labels").appendChild(this.label);
@@ -895,7 +1002,7 @@ class Fixture {
   }
   sync(d) {
     this.d = d;
-    const key = [d.head, d.mod, d.size, d.surface, d.grid, d.dim].join("|");
+    const key = [d.head, d.mod, d.size, d.surface, d.grid, d.dim, d.gobo, d.grot, d.gsize, d.zoom].join("|");
     if (key !== this.key) {
       if (this.mesh) { this.root.remove(this.mesh.group); this.mesh.group.traverse(o => o.geometry && o.geometry.dispose()); }
       this.mesh = makeFixtureMesh(d);
@@ -903,13 +1010,14 @@ class Fixture {
       this.root.add(this.mesh.group);
       this.key = key;
     }
-    this.stand.group.traverse(o => { if (o.isMesh) { o.userData.pick = { kind: "light", id: this.id }; o.castShadow = true; } });
+    this.stand.group.traverse(o => { if (o.isMesh) { o.userData.pick = { kind: "light", id: this.id }; } });
     if (d.head === "vflat") d.y = 1.2;
     this.root.position.set(d.x, d.y, d.z);
     const aim = d.aim === "backdrop" ? backdropAim(d) : featherAim(d, aimPoint());
     this.aim = aim;
     this.root.lookAt(d.head === "vflat" ? V3(aim.x, d.y, aim.z) : aim);
     this.root.updateMatrixWorld();
+    this.beam.position.copy(this.root.position); this.beam.quaternion.copy(this.root.quaternion);
     this.spot.target.position.copy(aim);
     this.spot.target.updateMatrixWorld();
     this.placeStand();
@@ -931,8 +1039,11 @@ class Fixture {
     const inFront = Math.abs(off) < rad(30) && horiz < camDist;   // stand would sit between the camera and the subject
     if (horiz < need || inFront) {
       // boom arm: swing the stand out to the side (front lights) or well back (overhead/hair lights), out of shot
-      const ang = inFront ? camAng + (off >= 0 ? 1 : -1) * rad(95) : ang0;
+      let ang = inFront ? camAng + (off >= 0 ? 1 : -1) * rad(95) : ang0;
       const r = inFront ? Math.max(need + .5, horiz * .8 + .6) : need + .6;
+      // behind the subject: swing the stand round until the picture's edge doesn't catch it
+      const wide = Math.tan(rad(photoCam.fov) / 2) * photoCam.aspect, side = off >= 0 ? 1 : -1;
+      for (let o = Math.abs(off); !inFront && o > rad(80); o -= rad(4)) { ang = camAng + side * o; if (r * Math.sin(o) > (camDist - r * Math.cos(o)) * wide + .15) break; }
       bx = sub.x + Math.sin(ang) * r; bz = sub.z + Math.cos(ang) * r;
       boomLen = Math.hypot(d.x - bx, d.z - bz);
     }
@@ -950,7 +1061,7 @@ class Fixture {
     }
   }
   dispose() {
-    scene.remove(this.root, this.spot.target, this.stand.group, this.ring);
+    scene.remove(this.root, this.spot.target, this.stand.group); overlay.remove(this.ring, this.beam); this.beam.geometry.dispose();
     this.spot.dispose(); this.rect.dispose && this.rect.dispose();
     this.root.traverse(o => o.geometry && o.geometry.dispose());
     this.label.remove();
@@ -966,15 +1077,15 @@ const rig = new THREE.Group();
   lens.rotation.x = Math.PI / 2; lens.position.z = .05;
   const glass = new THREE.Mesh(new THREE.CircleGeometry(.03, 32), new THREE.MeshStandardMaterial({ color: 0x0a1020, metalness: .5, roughness: .05 }));
   glass.position.z = .106;
-  for (const o of [body, grip, lens, glass]) { o.userData.pick = { kind: "camera" }; o.castShadow = true; rig.add(o); }
+  for (const o of [body, grip, lens, glass]) { o.userData.pick = { kind: "camera" }; rig.add(o); }
   scene.add(rig);
 }
 const rigStand = makeStand();
-rigStand.group.traverse(o => { if (o.isMesh) { o.userData.pick = { kind: "camera" }; o.castShadow = true; } });
+rigStand.group.traverse(o => { if (o.isMesh) o.userData.pick = { kind: "camera" }; });
 rigStand.boom.visible = false;
 scene.add(rigStand.group);
 const rigRing = new THREE.Mesh(new THREE.RingGeometry(.2, .24, 48), ringMat);
-rigRing.rotation.x = -Math.PI / 2; rigRing.layers.set(LAYER_HELPER); rigRing.visible = false; scene.add(rigRing);
+rigRing.rotation.x = -Math.PI / 2; rigRing.layers.set(LAYER_HELPER); rigRing.visible = false; overlay.add(rigRing);
 const camLabel = document.createElement("div"); camLabel.className = "lbl"; camLabel.textContent = "Camera"; $("#labels").appendChild(camLabel);
 
 /* =========================================================================
@@ -982,9 +1093,6 @@ const camLabel = document.createElement("div"); camLabel.className = "lbl"; camL
    ========================================================================= */
 const isOn = d => solo ? d.id === solo : d.on;
 const areaOf = S => S.round ? Math.PI * (S.w / 2) * (S.h / 2) : S.w * S.h;
-// Soft lights = shadowed spot + unshadowed area light. The area light draws the modifier's shape in shiny surfaces,
-// so products (metal, glass) get more of it; faces get less so their shadows stay clear.
-const spotShare = () => kindOf(state.subject.type) === "product" ? .6 : .9;
 const lum = hex => { const c = new THREE.Color(hex); return .2126 * c.r + .7152 * c.g + .0722 * c.b; };
 // Light bouncing round the room: flash energy × average reflectance / (room surface × (1 − reflectance))
 function roomBounce(list) {
@@ -1062,42 +1170,72 @@ function illuminance(f, P, n, skip) {
   const cosA = toP.dot(axis);
   const att = smooth(Math.cos(o.half), Math.cos(o.half * (1 - o.pen)), cosA);
   const inc = Math.max(0, -toP.dot(n));
-  const soft = S.soft;   // a grid narrows the beam; the source itself stays big and soft
-  const I = soft ? o.I * (spotShare() * att + (1 - spotShare()) * Math.max(0, cosA)) : o.I * att;
   // a big source close up doesn't follow the bare-bulb inverse-square law: a disc of area A gives E = I / (d² + A/π)
-  const e = I * inc / (dist * dist + areaOf(S) / Math.PI);
+  const e = o.I * att * inc / (dist * dist + areaOf(S) / Math.PI);
   return e > 0 ? e * (1 - blocked(f, P, skip)) : 0;
 }
 
+/* The engine rebuilds every surface when the number of lights changes, which freezes the page for a moment.
+   Keeping spare, switched-off lights ready (4, then 8) means adding one is instant. */
+const spares = [];
+let castV = 0;
+let warm = 0;
+function fillSlots(used, total = used <= 4 ? 4 : used <= 8 ? 8 : used) {
+  const want = total - used;
+  while (spares.length < want) {
+    const spot = new THREE.SpotLight(0xffffff, 0, 0, .1, 1, .1); spot.castShadow = true; spot.shadow.mapSize.set(4, 4); spot.shadow.autoUpdate = false; spot.shadow.needsUpdate = true;
+    const rect = new THREE.RectAreaLight(0xffffff, 0, .1, .1); spot.position.y = rect.position.y = -50; spot.target.position.y = -60; spot.target.updateMatrixWorld();
+    spares.push({ spot, rect });
+  }
+  spares.forEach((p, i) => { if (i < want) scene.add(p.spot, p.rect); else scene.remove(p.spot, p.rect); });
+}
+// have the graphics chip build every surface without holding up the page
+function prepare() {
+  const old = renderer.getRenderTarget(); renderer.setRenderTarget(mainPic.one);
+  const p = renderer.compileAsync(scene, photoCam); renderer.setRenderTarget(old); return p;
+}
+// get the 8-light version of every surface ready in the background, so the fifth light doesn't make you wait
+async function warmUp() {
+  if (warm || state.lights.length > 4) return; warm = 1;
+  try {
+    const used = fixtures.size;
+    fillSlots(used, 8); const ready = prepare(); fillSlots(used);
+    await ready;
+  } catch (e) { console.warn("warm-up skipped", e); }
+  warm = 2;
+}
 let lastMeter = null, bounce = 0;
 function updateLighting() {
   const list = state.lights.map(d => fixtures.get(d.id)).filter(Boolean);
   const actives = list.filter(f => !isRefl(f.d));
   for (const f of actives) f.out = computeOutput(f.d, []);
   for (const f of list) if (isRefl(f.d)) f.out = computeOutput(f.d, actives);
-  let shadows = 0;
-  for (const f of list) {
-    const d = f.d, S = spec(d), o = f.out;
-    const soft = S.soft;   // a grid narrows the beam; the source itself stays big and soft
-    const A = areaOf(S);
+  fillSlots(list.length);
+  // everything that throws a shadow, other than the lights' own parts: when any of it changes, every light's shadow is redrawn
+  const casters = castV + "|" + state.subject.turn + "|" + list.filter(f => isRefl(f.d)).map(f => [f.d.x, f.d.y, f.d.z, f.key, isOn(f.d), ...f.aim.toArray()].map(v => typeof v === "number" ? v.toFixed(3) : v).join()).join(";");
+  const small = kindOf(state.subject.type) === "product";
+  list.forEach((f, i) => {
+    const d = f.d, S = spec(d), o = f.out, soft = S.soft, A = areaOf(S), sh = f.spot.shadow;
     const dist = Math.max(.1, f.aim.distanceTo(f.root.position));
     f.spot.color.copy(o.color); f.rect.color.copy(o.color);
-    const near = dist * dist / (dist * dist + A / Math.PI);   // match the area-source falloff at the subject
-    f.spot.intensity = (soft ? o.I * spotShare() : o.I) * near;
+    f.spot.intensity = o.I;
+    // the real size of the source: it sets how far the light wraps round, how soft the shadows get and how it falls off (optics.js)
+    const r = S.geom === "projector" ? .0004 + .016 * ((d.gsoft ?? 12) / 100) ** 1.6 : Math.sqrt(A / Math.PI);
+    f.spot.decay = soft ? -r : r;
     f.spot.angle = o.half; f.spot.penumbra = o.pen;
-    const span = Math.max(S.w, S.h);
-    // Shadow map aimed at the subject only (not the whole beam), so small shadows such as the nose's stay sharp enough to read.
-    // Blur is set in real size: a big close source gives a wider, softer edge.
-    const cover = kindOf(state.subject.type) === "product" ? .35 : .95;
-    const fov = Math.min(2 * Math.atan(cover / dist), 2 * o.half);
-    f.spot.shadow.focus = clamp(fov / (2 * o.half), .05, 1);
-    const texel = 2 * dist * Math.tan(fov / 2) / f.spot.shadow.mapSize.x;
-    const edge = S.soft ? clamp(span / dist * .012, .003, .02) : .0015;   // metres of blur (a grid narrows the beam but the source stays soft)
-    f.spot.shadow.radius = clamp(edge / texel, 1, 10);
-    f.spot.castShadow = shadows < 8; if (f.spot.castShadow) shadows++;
-    const side = Math.sqrt(A);
-    f.rect.width = S.round ? side : S.w; f.rect.height = S.round ? side : S.h;
-    f.rect.intensity = soft && o.I > 0 ? (1 - spotShare()) * o.I / A * (1 - blocked(f, f.aim)) : 0;
+    // aim the shadow map at the subject and what is round it, not the whole beam, so small shadows such as the nose's keep their detail
+    const fov = d.gobo ? 2 * o.half : Math.min(2 * Math.atan((small ? .4 : 1.7) / dist), 2 * o.half, rad(150));
+    sh.focus = clamp(fov / (2 * o.half), .05, 1);
+    const n = sh.camera.near = Math.min(small ? .05 : .1, dist * .3), far = sh.camera.far;
+    sh.radius = r / (2 * Math.tan(fov / 2)) * (far - n) / (far * n);
+    sh.bias = -n * (small ? .0012 : .009) / (dist * dist);
+    sh.normalBias = small ? .0004 : .007;
+    f.spot.castShadow = i < 8;
+    f.mesh.group.traverse(m => { if (m.userData.casts) m.castShadow = isOn(d); });
+    const key = [d.x, d.y, d.z, ...f.aim.toArray(), sh.focus, o.half, n, r].map(v => v.toFixed(4)).join() + f.key + casters;
+    if (o.I > 0 && key !== f.shadowKey) { f.shadowKey = key; sh.needsUpdate = true; sh.camera.updateProjectionMatrix(); }
+    f.rect.width = S.round ? Math.sqrt(A) : S.w; f.rect.height = S.round ? Math.sqrt(A) : S.h;
+    f.rect.intensity = soft && o.I > 0 ? o.I / A * (1 - blocked(f, f.aim)) : 0;
     if (f.mesh.group.userData.glow) f.mesh.group.userData.glow.emissiveIntensity = isOn(d) && o.I > 0 ? o.I / A * .5 : 0;
     const nits = o.I > 0 ? o.I / A : 0;
     if (!S.passive) { if (isOn(d) && nits > 0) f.mesh.emit.color.copy(o.color).multiplyScalar(nits); else f.mesh.emit.color.setRGB(.02, .02, .02); }
@@ -1106,7 +1244,7 @@ function updateLighting() {
     f.beam.material.color.copy(o.color).multiplyScalar(isOn(d) ? .9 : .15);
     f.beam.visible = showBeams && isOn(d) && !S.passive;
     f.label.classList.toggle("off", !isOn(d));
-  }
+  });
   const c = state.camera;
   bounce = roomBounce(list);
   // negative fill: black flags and boards near the subject soak up part of the light bouncing round the room
@@ -1154,15 +1292,19 @@ const cubeFull = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatTyp
 const cubeCamF = new THREE.CubeCamera(.02, 40, cubeFull);
 GLOSSY_MATS.forEach(m => { m.envMap = cubeFull.texture; m.envMapIntensity = 1; });
 let lastEnv = 0;
+const tinyRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
 function updateEnv() {
   envDirty = false; lastEnv = performance.now();
   if (!subject) return;
-  const wasGizmo = gizmoHelper.visible; gizmoHelper.visible = false;
+  // draw any waiting shadows first, while the model is still there: the reflections below are taken with the model hidden
+  if (spotList().some(l => l.castShadow && (l.shadow.needsUpdate || !l.shadow.map))) {
+    const old = renderer.getRenderTarget();
+    renderer.shadowMap.needsUpdate = true; renderer.setRenderTarget(tinyRT); renderer.render(scene, photoCam); renderer.setRenderTarget(old);
+  }
   subject.visible = false; rig.visible = false;
-  renderer.shadowMap.needsUpdate = true;
   cubeCamF.position.copy(aimPoint()); cubeCamF.update(renderer, scene);
-  subject.visible = true; rig.visible = true; gizmoHelper.visible = wasGizmo;
-  dirty = true;
+  subject.visible = true; rig.visible = true;
+  mainPic.reset(); shotPic.reset(); redraw = true;
 }
 
 /* =========================================================================
@@ -1171,8 +1313,12 @@ function updateEnv() {
 function setSubject(type) {
   if (subject) { scene.remove(subject); subject.traverse(o => o.geometry && o.geometry !== HEAD_GEO && !o.userData.keepGeo && o.geometry.dispose()); }
   subject = SUBJECTS[type].build();
-  subject.traverse(o => { if (o.isMesh) o.userData.pick = { kind: "subject" }; });
-  scene.add(subject);
+  subject.traverse(o => {
+    if (!o.isMesh) return;
+    if (!o.isSkinnedMesh) o.userData.pick = { kind: "subject" };
+    for (const m of [].concat(o.material)) if (m && !SHARED_MATS.has(m) && !(m.defines && "SUBJECT" in m.defines)) { markSubject(m, m === M.skin ? "SKIN" : m === M.hair ? "HAIR" : ""); m.needsUpdate = true; }
+  });
+  scene.add(subject); castV++;
   subject.userData.type = type;
 }
 function applyTable() {
@@ -1182,7 +1328,7 @@ function applyTable() {
 
 function syncScene() {
   if (!subject || subject.userData.type !== state.subject.type) setSubject(state.subject.type);
-  if (kindOf(state.subject.type) === "person" && subject.userData.pose !== (state.subject.pose || "front")) { subject.rotation.y = 0; applyPose(subject, state.subject.pose || "front"); envDirty = true; }
+  if (kindOf(state.subject.type) === "person" && subject.userData.pose !== (state.subject.pose || "front")) { subject.rotation.y = 0; applyPose(subject, state.subject.pose || "front"); castV++; envDirty = true; }
   subject.rotation.y = rad(state.subject.turn);
   subject.updateMatrixWorld();
   M.skin.color.set(state.subject.skin);
@@ -1210,6 +1356,7 @@ function syncCamera() {
   photoCam.aspect = fw / fh;
   photoCam.near = Math.max(.01, Math.min(.05, rig.position.distanceTo(aim) * .2));
   photoCam.updateProjectionMatrix();
+  lookAt();
   rigStand.group.position.set(c.x, 0, c.z);
   rigStand.pole.scale.y = Math.max(.2, c.y - .06); rigStand.pole.position.y = rigStand.pole.scale.y / 2;
   rigRing.position.set(c.x, .006, c.z);
@@ -1273,34 +1420,116 @@ const PRESETS = {
                lights: () => [L("softbox", "Key", -50, 1.3, .7, -3, { grid: true }), L("strip", "Rim", 145, 1.3, .4, -3.8, { grid: true })] },
   rim:       { kind: "person", label: "Rim / edge light", tip: "Thin bright edges outline the head and shoulders against black. The lights sit behind the subject; a weak front fill shows the face.", bd: "#0c0c0d",
                lights: () => [L("strip", "Rim left", -130, 1.5, .2, -2.5), L("strip", "Rim right", 130, 1.5, .2, -2.5), L("octa", "Front fill", 0, 2.6, .1, -4)] },
+  // more ways to light a face. lv: how each light compares with the first one, in stops
+  hard:      { kind: "person", group: "More portraits", label: "Hard light · crisp shadows", tip: "Sharp-edged shadows and strong texture, like midday sun. A small bare reflector does it; try moving it closer or further and see that the edge hardly changes.", bd: "#e2e0dc", lv: { Fill: -3 },
+               lights: () => [L("standard", "Key", -38, 1.9, .85, -3), L("umbrella", "Fill", 20, 2.4, .1, -4)] },
+  soft:      { kind: "person", group: "More portraits", label: "Soft light · gentle wrap", tip: "Shadows with no visible edge. The big octabox is as close as it can get without entering the picture; move it back and the shadows harden.", bd: "#dcd8d2",
+               lights: () => [L("octa", "Key", -45, .95, .45, -4), R("White card", 60, .75, -.1, "white", 1.2)] },
+  flat:      { kind: "person", group: "More portraits", label: "Flat · fashion catalogue", tip: "Hardly any shadows: the light comes from right beside the lens. Good for showing clothes and make-up, but the face loses shape.", bd: "#c9c8c5", lv: { Fill: -.7 },
+               lights: () => [L("octa", "Key", -8, 2.1, .35, -2), L("umbrella", "Fill", 12, 2.3, -.1, -3), L("umbrella", "Background", 0, 0, 0, -3.4, { at: [1.6, 1.8, -.9], aim: "backdrop" })] },
+  broad:     { kind: "person", group: "More portraits", label: "Broad · wide side lit", tip: "The face is turned and the light falls on the side nearest the camera. It makes a narrow face look fuller.", bd: "#a9a8a6", turn: 32, lv: { Fill: -3 },
+               lights: () => [L("softbox", "Key", -25, 1.4, .7, -3), L("umbrella", "Fill", 40, 2.5, 0, -5)] },
+  short:     { kind: "person", group: "More portraits", label: "Short · far side lit", tip: "The face is turned and the light falls on the side away from the camera, leaving the near side in shadow. Slimming and moody.", bd: "#a09f9d", turn: 32, lv: { Fill: -3 },
+               lights: () => [L("softbox", "Key", 72, 1.4, .7, -3), L("umbrella", "Fill", -30, 2.5, 0, -5)] },
+  threepoint:{ kind: "person", group: "More portraits", label: "Three-point · interview", tip: "Key, fill and back light: the film and TV standard. Turn each one off in the list to see what it adds.", bd: "#8f95a3", lv: { Fill: -1.6, "Back light": .2 },
+               lights: () => [L("softbox", "Key", -45, 1.5, .7, -3), L("softbox", "Fill", 45, 1.9, .2, -4), L("strip", "Back light", 138, 1.7, .9, -4, { grid: true })] },
+  hairlight: { kind: "person", group: "More portraits", label: "Hair light · halo on top", tip: "A narrow light from above and behind draws a bright line on the hair and shoulders, lifting them off a dark background.", bd: "#5a5a5c", lv: { Hair: 1.4, Fill: -3 },
+               lights: () => [L("octa", "Key", -35, 1.5, .6, -3), L("strip", "Hair", 160, .85, 1.0, -3, { grid: true }), L("umbrella", "Fill", 30, 2.5, 0, -5)] },
+  top:       { kind: "person", group: "More portraits", label: "Top light · deep eyes", tip: "Light from straight above fills the eye sockets with shadow. Used for menace and mystery; tilt the face up to soften it.", bd: "#141415",
+               lights: () => [L("softbox", "Top", 0, .3, 1.15, -3, { grid: true })] },
+  under:     { kind: "person", group: "More portraits", label: "Underlight · horror", tip: "Everything is upside down: shadows climb up the face. A light from below is the fastest way to make someone look sinister.", bd: "#0e0e0f",
+               lights: () => [L("standard", "Under", -8, .8, -.75, -5)] },
+  ringlight: { kind: "person", group: "More portraits", label: "Ring-style · around the lens", tip: "The light sits on the lens axis, so shadows hide behind the subject and show only as a soft outline on a nearby wall.", bd: "#e6e4e0",
+               lights: () => [L("dish", "Ring", 0, 2.75, .28, -2)] },
+  badger:    { kind: "person", group: "More portraits", label: "Badger · lit from both sides", tip: "Both sides of the face are bright, with a dark stripe down the middle, like a badger. Lights sit level with the ears or just behind.", bd: "#0c0c0d", lv: { Right: 0 },
+               lights: () => [L("strip", "Left", -100, 1.1, .1, -3.5), L("strip", "Right", 100, 1.1, .1, -3.5)] },
+  checker:   { kind: "person", group: "More portraits", label: "Checkerboard · light on dark, dark on light", tip: "The bright side of the face sits against dark background, and the dark side against light. It makes a flat picture feel deep.", bd: "#6a6a6a",
+               lights: () => [L("softbox", "Key", -72, 1.2, .35, -3, { grid: true }), L("standard", "Background", 0, 0, 0, -3.6, { at: [1.15, 1.35, -1.5], aim: "backdrop" })] },
+  silhouette:{ kind: "person", group: "More portraits", label: "Silhouette · shape only", tip: "Only the background is lit and exposed; the person stays black. Choose a pose with a clear outline.", bd: "#f2f2f0", cam: { N: 13, iso: 100 },
+               lights: () => [L("softbox", "BG left", 0, 0, 0, -1.6, { at: [-1.5, 1.4, -1.4], aim: "backdrop" }), L("softbox", "BG right", 0, 0, 0, -1.6, { at: [1.5, 1.4, -1.4], aim: "backdrop" })] },
+  contre:    { kind: "person", group: "More portraits", label: "Contre-jour · against the light", tip: "The main light is behind the person, facing the camera. Hair and shoulders glow, and a weak front fill keeps the face readable.", bd: "#e6dfd2", lv: { "Front fill": -3 },
+               lights: () => [L("softbox", "Sun behind", 142, 1.9, 1.05, -2.5, { gel: "hcto" }), L("umbrella", "Front fill", -10, 2.4, .2, -4)] },
+  golden:    { kind: "person", group: "More portraits", label: "Golden hour · low warm sun", tip: "Hard, low, orange light from the side and a cooler, soft fill, like the last hour before sunset.", bd: "#efe2cf", lv: { "Sky fill": -2.4 },
+               lights: () => [L("standard", "Low sun", -62, 2.2, .3, -2, { gel: "cto" }), L("umbrella", "Sky fill", 25, 2.4, .5, -3, { gel: "hctb" })] },
+  candle:    { kind: "person", group: "More portraits", label: "Candlelight · small, warm, low", tip: "One small orange light just below the face, falling off fast into black.", bd: "#17120e",
+               lights: () => [L("standard", "Candle", -32, .75, -.5, -5, { gel: "orange" })] },
+  twocolour: { kind: "person", group: "More portraits", label: "Two colours · red and blue", tip: "Each side gets its own gel and they meet on the nose. Keep white light out or the colours wash away.", bd: "#8a8a90", lv: { Blue: -.3 },
+               lights: () => [L("softbox", "Red", -70, 1.2, .3, 0, { gel: "red" }), L("softbox", "Blue", 70, 1.2, .3, 0, { gel: "sky" })] },
+  // patterns in front of the light
+  blinds:    { kind: "person", group: "Shadow patterns", label: "Blinds · film noir", tip: "Bright stripes across the face. Move the light or change Rotate until one stripe crosses the eyes.", bd: "#ece8e0", lv: { Fill: -3.6 },
+               lights: () => [L("projector", "Key", -38, 2.1, .5, -4, { gobo: "blinds", grot: -8, gsoft: 14 }), L("umbrella", "Fill", 20, 2.6, 0, -5)] },
+  windowsun: { kind: "person", group: "Shadow patterns", label: "Window · afternoon sun", tip: "Warm squares of sun with the shadow of the window bars. Slide the light to put a bar beside the eye, not over it.", bd: "#f0e6d8", lv: { Fill: -3 },
+               lights: () => [L("projector", "Key", -24, 2.2, .4, -3, { gobo: "window", grot: 10, gsize: 1.1, gsoft: 18, gel: "hcto" }), L("umbrella", "Fill", 20, 2.6, 0, -5)] },
+  dappled:   { kind: "person", group: "Shadow patterns", label: "Dappled · under a tree", tip: "Spots of sun between leaf shadows. Keep at least one eye in a bright patch.", bd: "#e4e6d8", lv: { Fill: -2.6 },
+               lights: () => [L("projector", "Key", -30, 2.2, .9, -3, { gobo: "leaves", gsize: 1.1, gsoft: 20, gel: "hcto" }), L("umbrella", "Fill", 20, 2.6, .1, -5)] },
+  palms:     { kind: "person", group: "Shadow patterns", label: "Palm leaves · summer editorial", tip: "Long leaf shadows across the face, clothes and background.", bd: "#f0e4d0", lv: { Fill: -3 },
+               lights: () => [L("projector", "Key", -28, 2.3, .6, -4, { gobo: "palm", gsoft: 14 }), L("umbrella", "Fill", 20, 2.6, 0, -5)] },
+  caustics:  { kind: "person", group: "Shadow patterns", label: "Water · pool caustics", tip: "The rippling net of light you see at the bottom of a pool. A blue fill completes the look.", bd: "#bfe0ea", lv: { Fill: -2.2 },
+               lights: () => [L("projector", "Key", -20, 2.1, .9, -2, { gobo: "water", gsize: 1.1, grot: 35, gsoft: 20 }), L("umbrella", "Fill", 25, 2.6, 0, -1, { gel: "sky" })] },
+  disco:     { kind: "person", group: "Shadow patterns", label: "Disco · mirror-ball dots", tip: "Small dots of light over a colour wash.", bd: "#cdb4dc", lv: { Wash: -1.5 },
+               lights: () => [L("projector", "Dots", -15, 2.2, .5, -3, { gobo: "dots", gsize: .8, gsoft: 10 }), L("softbox", "Wash", 60, 1.6, .3, -1, { gel: "magenta" })] },
+  slitlight: { kind: "person", group: "Shadow patterns", label: "Slit · eyes only", tip: "A single band of light across the eyes, as with nearly closed barn doors.", bd: "#121213", lv: { Fill: -5 },
+               lights: () => [L("projector", "Slit", -12, 2, .1, -4, { gobo: "slit", gsize: .8, gsoft: 22 }), L("umbrella", "Fill", 20, 2.6, 0, -6)] },
+  spotlight: { kind: "person", group: "Shadow patterns", label: "Spotlight · theatre circle", tip: "A clean round pool of light, with its edge falling on the background behind the head.", bd: "#c2283a", lv: { Fill: -5 },
+               lights: () => [L("projector", "Spot", -6, 2.6, .35, -4, { gobo: "circle", gsize: 1, gsoft: 12, zoom: 16 }), L("umbrella", "Fill", 20, 2.6, 0, -6)] },
+  lattice:   { kind: "person", group: "Shadow patterns", label: "Lattice · jaali screen", tip: "Diamond shadows, as through a carved screen or a fence.", bd: "#ecd9c0", lv: { Fill: -3.4 },
+               lights: () => [L("projector", "Key", -35, 2.1, .6, -4, { gobo: "net", gsoft: 12, gel: "hcto" }), L("umbrella", "Fill", 20, 2.6, 0, -5)] },
+  // inspired by published descriptions of these photographers' lighting; distances and powers are our own estimates
+  triangle:  { kind: "person", group: "Inspired by the masters", label: "Headshot triangle · after Hurley", tip: "Two tall lights beside the face and one below make a glowing triangle in the eyes. Bright, clean and nearly shadowless.", bd: "#f2f2f0", lv: { Right: -.4, Under: -1 },
+               lights: () => [L("strip", "Left", -38, .95, .15, -4), L("strip", "Right", 38, .95, .15, -4), L("strip", "Under", 0, .95, -.95, -4), L("softbox", "Background", 0, 0, 0, -1.8, { at: [0, .6, -1.5], aim: "backdrop" })] },
+  hollywood: { kind: "person", group: "Inspired by the masters", label: "1930s Hollywood · after Hurrell", tip: "One small hard light, high and near the camera, makes sculpted cheeks and long eyelash shadows. A second from behind lights the hair.", bd: "#8a8a8a", lv: { "Hair rim": .8, Fill: -4 },
+               lights: () => [L("standard", "Key", -14, 1.7, 1.05, -4), L("snoot", "Hair rim", 150, 1.4, 1.0, -3), L("umbrella", "Fill", 15, 2.6, 0, -6)] },
+  statesman: { kind: "person", group: "Inspired by the masters", label: "Statesman · after Karsh", tip: "Highlights on both sides of the face with a slightly darker middle give it weight and texture.", bd: "#6a6a6b", lv: { Right: -.3, Front: -1.9 },
+               lights: () => [L("softbox", "Left", -78, 1.2, .5, -4), L("softbox", "Right", 82, 1.3, .5, -4), L("umbrella", "Front", 0, 2.5, .3, -5)] },
+  northlight:{ kind: "person", group: "Inspired by the masters", label: "North window · after Penn", tip: "One large, soft light from the side, like a north-facing studio window, and nothing else. The shadow side falls away slowly.", bd: "#c9c6c0",
+               lights: () => [L("softbox", "Window", -78, 1.35, .45, -3)] },
+  western:   { kind: "person", group: "Inspired by the masters", label: "White backdrop · after Avedon", tip: "Open, even light on plain white, with nothing to distract from the person.", bd: "#f2f2f0", lv: { "Open sky": -.9 },
+               lights: () => [L("octa", "Key", -20, 2, .8, -1.6), L("umbrella", "Open sky", 30, 2.6, .6, -2), L("softbox", "BG left", 0, 0, 0, -1.8, { at: [-1.5, 1.4, -1.6], aim: "backdrop" }), L("softbox", "BG right", 0, 0, 0, -1.8, { at: [1.5, 1.4, -1.6], aim: "backdrop" })] },
   // products
+  leafsun:   { kind: "product", label: "Dappled sun · leaf shadows", tip: "Leaf shadows over the product and table, popular for skincare and food. Turn the pattern until the label stays readable.", bd: "#d8cfc0", lv: { Fill: -2.4 },
+               lights: () => [L("projector", "Sun", -50, 1.1, .7, -5, { gobo: "leaves", gsize: 1.3, gsoft: 30, zoom: 14, gel: "hcto" }), L("softbox", "Fill", 60, .9, .4, -5)] },
+  windowprod:{ kind: "product", label: "Window sun · long shadows", tip: "Low sun through a window. Lower the light for longer shadows across the table.", bd: "#cfc4b4", lv: { Fill: -2.6 },
+               lights: () => [L("projector", "Sun", -62, 1.2, .5, -5, { gobo: "window", gsize: .9, gsoft: 16, zoom: 14, gel: "hcto" }), L("softbox", "Fill", 60, .9, .4, -5)] },
   watch:     { kind: "product", label: "Watch · soft top + bezel highlight", tip: "A soft gradient across the glass and a crisp line of light on the bezel. Move the top light until its reflection sits across the dial.", bd: "#0b0b0c",
                lights: () => [L("octa", "Top", 10, .35, .75, -3.5), L("strip", "Edge left", -75, .6, .1, -4), R("Silver card", 60, .35, .02, "silver", .5)] },
-  glass:     { kind: "product", label: "Glass · backlit bottle", tip: "Bright glass edges and a glowing liquid. The light comes through the bottle from behind; strips at the sides draw the outline.", bd: "#0b0b0c",
+  glass:     { kind: "product", under: 1.4, label: "Glass · backlit bottle", tip: "Bright glass edges and a glowing liquid. The light comes through the bottle from behind; strips at the sides draw the outline. It is kept a little dark on purpose, so the glow doesn't burn out.", bd: "#0b0b0c",
                lights: () => [L("softbox", "Backlight", 180, .65, .15, -4), L("strip", "Edge left", -110, .55, .1, -4), L("strip", "Edge right", 110, .55, .1, -4)] },
   jewel:     { kind: "product", label: "Jewellery · sparkle", tip: "Small sharp sparkles in the stone and smooth bright metal. The white card gives the gold something bright to reflect.", bd: "#0b0b0c",
                lights: () => [L("softbox", "Left", -50, .5, .3, -4), L("softbox", "Right", 50, .5, .3, -4.3), L("snoot", "Sparkle", 15, .35, .45, -4), R("Top card", 180, .25, .35, "white", .7)] },
-  food:      { kind: "product", label: "Food · window-style backlight", tip: "Backlight from behind and to the side makes food glisten and shows texture; the white card fills the front so it isn't dark.", bd: "#2a2622",
+  food:      { kind: "product", under: .8, label: "Food · window-style backlight", tip: "Backlight from behind and to the side makes food glisten and shows texture; the white card fills the front so it isn't dark.", bd: "#2a2622",
                lights: () => [L("softbox", "Back light", 150, .9, .45, -3), R("Side fill", 75, .5, .05, "white", .6)] },
-  clean:     { kind: "product", label: "Clean e-commerce · bright", tip: "Even, bright, shadowless light on white for online shops. Top light plus two side strips.", bd: "#f2f2f0",
-               lights: () => [L("octa", "Top", 0, .3, 1.0, -2.5), L("strip", "Left", -80, .8, .2, -3), L("strip", "Right", 80, .8, .2, -3)] },
+  clean:     { kind: "product", label: "Clean e-commerce · bright", tip: "Even, bright, shadowless light on white for online shops. Top light plus two side strips, and a separate light that turns the background white.", bd: "#f8f8f6", table: "white",
+               lights: () => [L("octa", "Top", 0, .3, 1.0, -2.5), L("strip", "Left", -80, .8, .2, -3), L("strip", "Right", 80, .8, .2, -3),
+                              L("umbrella", "Background", 0, 0, 0, 0, { at: [1.5, 1.5, -.7], aim: "backdrop" }), L("umbrella", "Background 2", 0, 0, 0, 0, { at: [-1.5, 1.5, -.7], aim: "backdrop" })] },
   dark:      { kind: "product", label: "Dramatic side light", tip: "One strong side light with a grid for dramatic falloff; a rim light from behind separates the product from black.", bd: "#0b0b0c",
                lights: () => [L("strip", "Side", -90, .6, .15, -4, { grid: true }), L("strip", "Rim", 150, .7, .2, -4)] },
 };
 function populatePresets() {
   const k = kindOf(state.subject.type);
-  $("#preset").innerHTML = '<option value="">Lighting presets…</option>' + Object.entries(PRESETS).filter(([, p]) => p.kind === k).map(([id, p]) => `<option value="${id}">${p.label}</option>`).join("");
+  const all = Object.entries(PRESETS).filter(([, p]) => p.kind === k), groups = [...new Set(all.map(([, p]) => p.group || (k === "person" ? "Classic portraits" : "Products")))];
+  $("#preset").innerHTML = '<option value="">Lighting presets…</option>' + groups.map(g => `<optgroup label="${g}">${all.filter(([, p]) => (p.group || groups[0]) === g).map(([id, p]) => `<option value="${id}">${p.label}</option>`).join("")}</optgroup>`).join("");
 }
 function applyPreset(id, quiet) {
   const p = PRESETS[id]; if (!p) return;
+  const was = PRESETS[state.preset];
+  if (p.table) state.subject.table = p.table;
+  else if (was && was.table && state.subject.table === was.table) state.subject.table = (SUBJECTS[state.subject.type] || {}).table || "black";
   state.backdrop.color = p.bd;
   syncScene();
   PSCALE = state.subject.type === "custom" ? clamp(customH() / .12, 1, 8) ** .75 : 1;
   try { state.lights = p.lights(); } finally { PSCALE = 1; }
   state.preset = id;
   solo = null;
+  if (p.kind === "person") state.subject.turn = p.turn || 0;
   syncScene();
+  if (p.lv) {   // balance the lights against the first one, as you would with a meter
+    const lev = lightLevels(), base = lev.get(state.lights[0].id);
+    for (const l of state.lights) if (l.name in p.lv && base > 0 && lev.get(l.id) > 0) l.stops = clamp(l.stops + p.lv[l.name] - Math.log2(lev.get(l.id) / base), HEADS[l.head].min, 0);
+    syncScene();
+  }
   matchExposure();
+  if (p.under) { state.camera.N = nearestStop(clamp(state.camera.N * 2 ** (p.under / 2), 1.4, 22)); updateLighting(); }   // hold back a little to keep bright tops from burning out
+  if (p.cam) { Object.assign(state.camera, p.cam); updateLighting(); }
   select(null);
   commit(); renderPanels();
   if (!quiet) toast(p.label.split(" · ")[0] + " lighting");
@@ -1320,7 +1549,7 @@ function matchExposure() {
    ========================================================================= */
 function chooseSubject(type) {
   const S = SUBJECTS[type];
-  state.subject = { type, turn: 0, pose: state.subject.pose || "front", skin: state.subject.skin || S.skin || "#b07a5a", cloth: state.subject.cloth || "#8e8a84", table: S.table || state.subject.table || "black", custom: state.subject.custom };
+  state.subject = { type, turn: 0, pose: state.subject.pose || "front", face: state.subject.face, gaze: state.subject.gaze, skin: state.subject.skin || S.skin || "#b07a5a", cloth: state.subject.cloth || "#8e8a84", table: S.table || state.subject.table || "black", custom: state.subject.custom };
   state.camera = { ...state.camera, ...(type === "custom" ? customCam() : S.cam) };
   populatePresets();
   syncScene();
@@ -1363,8 +1592,8 @@ function addLight(head) {
   if (head === "reflector") l = R(nm("Reflector"), az, product ? .4 : 1.0, product ? .02 : -.2, "white", product ? .6 : 1);
   else if (head === "scrim")   // between the key light and the subject, so the key shines through it
     l = { ...R(nm("Scrim"), keyAz, keyD * .5, key ? (key.y - a0.y) * .5 : .2), head: "scrim", dim: product ? "s" : "m", silk: "full" };
-  else if (head === "flag")    // beside the key's path: drag it across the beam to cut light
-    l = { ...R(nm("Flag"), keyAz + (keyAz < 0 ? 30 : -30), keyD * .55, product ? .1 : .25), head: "flag", dim: product ? "s" : "m" };
+  else if (head === "flag")    // beside the key, on the side away from the camera so it stays out of the picture: drag it across the beam to cut light
+    l = { ...R(nm("Flag"), keyAz + (keyAz < 0 ? -32 : 32), keyD * .6, product ? .1 : .25), head: "flag", dim: product ? "s" : "m" };
   else if (head === "vflat")   // the classic big white bounce on the side opposite the key
     l = { ...R(nm("V-flat"), keyAz < 0 ? 70 : -70, product ? 1.0 : 1.5, 0), head: "vflat", surface: "white" };
   else l = L(product ? "strip" : "softbox", NAMES.find(x => !used.has(x)) || `Light ${n + 1}`, az, product ? .6 : 1.6, product ? .25 : .4, product ? -4 : -2.5, { head });
@@ -1427,9 +1656,9 @@ gizmo.addEventListener("objectChange", () => {
   }
   updateLighting(); refreshFields();
 });
-gizmo.addEventListener("change", () => dirty = true);
-orbit.addEventListener("change", () => dirty = true);
-orbitTop.addEventListener("change", () => dirty = true);
+gizmo.addEventListener("change", () => redraw = true);
+orbit.addEventListener("change", () => moved = true);
+orbitTop.addEventListener("change", () => moved = true);
 
 const ray = new THREE.Raycaster(); ray.layers.enableAll();
 /* Grab a light (or the camera) and drag it across the floor; hold Shift to raise or lower it */
@@ -1445,8 +1674,9 @@ function aimRay(e) {
 function pickAt(e) {
   if (!aimRay(e)) return null;
   const picks = [];
-  scene.traverse(o => { if (o.isMesh && o.userData.pick && o.visible) picks.push(o); });
-  return ray.intersectObjects(picks, false).find(h => { let v = true; h.object.traverseAncestors(a => { if (!a.visible) v = false; }); return v; }) || null;
+  scene.traverseVisible(o => { if (o.isMesh && o.userData.pick) picks.push(o); });
+  if (subject) subject.traverse(o => { if (o.userData.proxy) picks.push(o); });
+  return ray.intersectObjects(picks, false)[0] || null;
 }
 renderer.domElement.addEventListener("pointerdown", e => {
   if (viewMode === "camera" || e.button > 0) return;
@@ -1513,14 +1743,8 @@ renderer.domElement.addEventListener("pointerdown", e => { downAt = [e.clientX, 
 renderer.domElement.addEventListener("pointerup", e => {
   if (!downAt || gizmoDragged || gizmo.dragging) return;
   if (Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
-  const r = renderer.domElement.getBoundingClientRect();
-  const cam = activeCamera(), vp = viewRectFor(cam, r.width, r.height);
-  const x = ((e.clientX - r.left - vp.x) / vp.w) * 2 - 1, y = -((e.clientY - r.top - vp.y) / vp.h) * 2 + 1;
-  if (Math.abs(x) > 1 || Math.abs(y) > 1) return;
-  ray.setFromCamera(new THREE.Vector2(x, y), cam);
-  const picks = [];
-  scene.traverse(o => { if (o.isMesh && o.userData.pick && o.visible) picks.push(o); });
-  const hit = ray.intersectObjects(picks, false).find(h => { let v = true; h.object.traverseAncestors(a => { if (!a.visible) v = false; }); return v; });
+  if (!aimRay(e)) return;
+  const hit = pickAt(e);
   if (!hit) { select(null); return; }
   select(hit.object.userData.pick);
   hideHint();
@@ -1574,6 +1798,7 @@ function resize() {
   W = Math.max(1, r.width); H = Math.max(1, r.height);
   renderer.setSize(W, H);
   studioCam.aspect = W / H; studioCam.updateProjectionMatrix();
+  meterBox = null;
   const half = 4.2;
   topCam.left = -half * W / H; topCam.right = half * W / H; topCam.top = half; topCam.bottom = -half; topCam.updateProjectionMatrix();
   dirty = true;
@@ -1588,23 +1813,39 @@ function viewRectFor(cam, w, h) {
   return { x: (w - fw) / 2, y: top + (ah - fh) / 2, w: fw, h: fh };
 }
 
-function render() {
-  renderer.shadowMap.needsUpdate = true;
-  renderer.setScissorTest(false);
-  renderer.setViewport(0, 0, W, H);
-  renderer.setClearColor(BG); renderer.clear();
-  const cam = activeCamera();
-  const frame = $("#frame"), pip = $("#pip");
-  gizmoHelper.visible = !!gizmo.object && viewMode !== "camera";
-  const workLux = workLights ? .9 * Math.PI / renderer.toneMappingExposure : 0;
-  if (viewMode === "camera") {
-    work.intensity = 0;
-    const r = viewRectFor(photoCam, W, H);
-    rig.visible = false;
-    renderer.setScissorTest(true);
-    renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h); renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h);
-    renderer.render(scene, photoCam);
-    rig.visible = true;
+/* Drawing. While something moves, the picture is drawn once per frame at a size this device can keep up with.
+   As soon as it's still, it goes to full size and is refined over the next few frames (Picture in optics.js). */
+const meterEl = $("#meter"); let meterBox = null;   // keep the camera view clear of the readings bar on narrow windows
+const meterLift = pw => { if (!meterBox) meterBox = [meterEl.offsetLeft + meterEl.offsetWidth, meterEl.offsetHeight]; return meterBox[0] > W - pw - 24 ? meterBox[1] + 24 : 0; };
+let liveScale = isMobile() ? .7 : .8, lastLive = 0, wasLive = false, lastTick = 0, tick = 0;
+function drawInto(pic, cam, w, h) {
+  pic.size(w, h);
+  if (pic.done) return;
+  renderer.shadowMap.needsUpdate = true;   // only the lights marked in updateLighting are actually redrawn
+  const photo = cam === photoCam, rv = rig.visible, sv = rigStand.group.visible;
+  work.intensity = !photo && workLights ? .9 * Math.PI / renderer.toneMappingExposure : 0;
+  if (photo) rig.visible = rigStand.group.visible = false;
+  pic.add(renderer, scene, cam, spotList());
+  rig.visible = rv; rigStand.group.visible = sv; work.intensity = 0;
+}
+const spotList = () => [...[...fixtures.values()].map(f => f.spot), ...spares.map(p => p.spot)];
+function render(live) {
+  const cam = activeCamera(), pr = renderer.getPixelRatio(), k = live ? liveScale : 1;
+  const frame = $("#frame"), pip = $("#pip"), shot = viewMode === "camera";
+  const r = shot ? viewRectFor(photoCam, W, H) : { x: 0, y: 0, w: W, h: H };
+  drawInto(mainPic, cam, r.w * pr * k, r.h * pr * k);
+  let p = null;
+  if (!shot) {
+    const a = photoCam.aspect;
+    let pw = Math.min(isMobile() ? 120 : 230, W * .32), ph = pw / a;
+    const maxH = isMobile() ? 150 : 250; if (ph > maxH) { ph = maxH; pw = ph * a; }
+    p = { x: W - pw - (isMobile() ? 10 : 14), y: isMobile() ? 66 : H - ph - 14 - meterLift(pw), w: pw, h: ph };
+    if (!shotPic.n || (!live && tick % 2) || mainPic.done) drawInto(shotPic, photoCam, pw * pr, ph * pr);
+  }
+  renderer.setRenderTarget(null); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.setClearColor(BG); renderer.clear();
+  const port = q => { renderer.setViewport(q.x, H - q.y - q.h, q.w, q.h); renderer.setScissor(q.x, H - q.y - q.h, q.w, q.h); renderer.setScissorTest(true); };
+  port(r); mainPic.show(renderer);
+  if (shot) {
     Object.assign(frame.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
     if (!frame.dataset.ready) {
       frame.innerHTML = '<div class="g" style="left:33.33%;top:0;bottom:0;width:1px"></div><div class="g" style="left:66.66%;top:0;bottom:0;width:1px"></div>' +
@@ -1615,27 +1856,18 @@ function render() {
     frame.querySelector(".info").textContent = `${c.focal}mm · f/${c.N} · ${shutterName(c.t)} · ISO ${c.iso} · ${c.format}`;
     placeRefPip(r);
   } else {
-    work.intensity = workLux;
-    renderer.render(scene, cam);
-    work.intensity = 0;
-    const a = photoCam.aspect;
-    let pw = Math.min(isMobile() ? 120 : 230, W * .32), ph = pw / a;
-    const maxH = isMobile() ? 150 : 250; if (ph > maxH) { ph = maxH; pw = ph * a; }
-    const px = W - pw - (isMobile() ? 10 : 14), py = isMobile() ? 66 : H - ph - 14;
-    const wasGizmo = gizmoHelper.visible; rig.visible = false; gizmoHelper.visible = false;
-    renderer.setScissorTest(true);
-    renderer.setViewport(px, H - py - ph, pw, ph); renderer.setScissor(px, H - py - ph, pw, ph);
-    renderer.setClearColor(BG); renderer.clear();
-    renderer.render(scene, photoCam);
-    rig.visible = true; gizmoHelper.visible = wasGizmo;
-    Object.assign(pip.style, { left: px + "px", top: py + "px", width: pw + "px", height: ph + "px" });
-    placeRefPip({ x: px, y: py, w: pw, h: ph });
+    gizmoHelper.visible = !!gizmo.object;
+    renderer.clearDepth(); renderer.render(overlay, cam);
+    port(p); shotPic.show(renderer);
+    Object.assign(pip.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px" });
+    placeRefPip(p); pipBox = p;
   }
   renderer.setScissorTest(false);
   placeLabels(cam);
 }
 
 const _v = new THREE.Vector3();
+let pipBox = { x: 1e6, y: 0, w: 0, h: 0 };
 function placeLabels(cam) {
   const show = showLabels && viewMode !== "camera";
   const lift = kindOf(state.subject.type) === "product" ? .2 : .35;
@@ -1643,7 +1875,8 @@ function placeLabels(cam) {
     if (!show) { f.label.style.display = "none"; return; }
     _v.copy(f.root.position); if (viewMode === "studio") _v.y += lift;
     _v.project(cam);
-    const vis = _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1;
+    const lx = (_v.x * .5 + .5) * W, ly = (-_v.y * .5 + .5) * H, q = pipBox;
+    const vis = _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1 && !(lx > q.x - 24 && lx < q.x + q.w + 24 && ly > q.y && ly < q.y + q.h + 26);   // not on top of the camera view
     f.label.style.display = vis ? "block" : "none";
     f.label.style.transform = `translate(${(_v.x * .5 + .5) * W}px, ${(-_v.y * .5 + .5) * H}px) translate(-50%, -100%)`;
   });
@@ -1667,6 +1900,30 @@ function renderPalette() {
      ["scrim", "Scrim", "softens", "Silk in a frame: shine a light through it for a big soft source"], ["vflat", "V-flat", "big bounce", "Two 1.2 × 2.4 m boards: white to bounce, black to darken"]]
       .map(([k, t, n, tip]) => `<button data-h="${k}" title="${tip}">${icon(k)}${t}<small style="font-size:9.5px;color:var(--dim)">${n}</small></button>`).join("");
   $("#palette").querySelectorAll("button").forEach(b => b.onclick = () => { addLight(b.dataset.h); if (isMobile()) showSheet("right"); });
+  renderGobos();
+}
+/* Shadow patterns: a cut-out plate that goes in front of the selected light (or the key light) */
+const goboTarget = () => { const d = selected && selected.kind === "light" ? getLight(selected.id) : null; return d && !isRefl(d) ? d : state.lights.find(l => l.gobo) || state.lights.find(l => !isRefl(l) && l.aim !== "backdrop"); };
+let thumbs = null;
+const goboButtons = cur => { thumbs = thumbs || Object.fromEntries(Object.keys(GOBOS).map(k => [k, goboThumb(k)]));
+  return Object.entries(GOBOS).map(([k, g]) => `<button data-g="${k}" class="gobo${k === cur ? " on" : ""}" title="${g.tip}"><img src="${thumbs[k]}" alt="" width="44" height="44">${g.label}</button>`).join(""); };
+function renderGobos() {
+  const el = $("#gobos"), d = goboTarget();
+  el.innerHTML = goboButtons(d && d.gobo);
+  el.querySelectorAll("button").forEach(b => b.onclick = () => { const t = goboTarget(); setGobo(t, t && t.gobo === b.dataset.g ? null : b.dataset.g); if (isMobile()) setView("camera"); });
+}
+function setGobo(d, id) {
+  if (!d) { if (!HEADS[mainHead()]) return; addLight(mainHead()); d = getLight(selected.id); }
+  const level = () => { const f = fixtures.get(d.id); return f && f.out ? illuminance(f, aimPoint(), V3(d.x, d.y, d.z).sub(aimPoint()).normalize()) : 0; };
+  const before = level();
+  if (id && d.mod !== "projector") { d.modBefore = d.mod; d.gridBefore = d.grid; d.mod = "projector"; d.grid = false; d.gotoFeather = d.feather; d.feather = 0; }
+  if (!id && d.gobo) { d.mod = MODS[d.modBefore] ? d.modBefore : "softbox"; d.grid = !!d.gridBefore; d.feather = d.gotoFeather || 0; delete d.modBefore; delete d.gridBefore; delete d.gotoFeather; }
+  if (id) d.gobo = id; else delete d.gobo;
+  syncScene();
+  const after = level();   // keep the same brightness on the face
+  if (before > 0 && after > 0) { d.stops = clamp(d.stops + Math.log2(before / after), HEADS[d.head].min, 0); updateLighting(); }
+  select({ kind: "light", id: d.id }); commit(); renderPanels(); renderGobos();
+  toast(id ? `${GOBOS[id].label} on ${d.name}` : `Pattern off ${d.name}`);
 }
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -1807,8 +2064,18 @@ function renderLightInspector(root, d) {
     sel.innerHTML = `<label><span>Flash head${q("Flash head")}</span></label><select class="btn" style="width:100%">${Object.entries(HEADS).map(([k, x]) => `<option value="${k}"${k === d.head ? " selected" : ""}>${x.name} · ${x.ws} Ws</option>`).join("")}</select>`;
     sel.querySelector("select").onchange = e => { d.head = e.target.value; d.stops = clamp(d.stops, HEADS[d.head].min, 0); upd(); commit(); renderScene(); renderInspector(); };
     a.appendChild(sel);
-    seg(a, { label: "Modifier", options: Object.entries(MODS).map(([k, m]) => [k, m.short]), get: () => d.mod, set: v => { d.mod = v; if (!MODS[v].grid) d.grid = false; upd(); renderInspector(); } });
+    seg(a, { label: "Modifier", options: Object.entries(MODS).map(([k, m]) => [k, m.short]), get: () => d.mod, set: v => { d.mod = v; if (v !== "projector") delete d.gobo; if (!MODS[v].grid) d.grid = false; upd(); renderInspector(); } });
     { const t = document.createElement("p"); t.className = "shaper"; t.textContent = SHAPERS[d.mod] || ""; a.appendChild(t); }
+    if (d.mod === "projector") {
+      const g = document.createElement("div"); g.className = "field"; g.innerHTML = `<label><span>Shadow pattern${q("Shadow pattern")}</span></label><div class="gobos">${goboButtons(d.gobo)}</div>`;
+      g.querySelectorAll(".gobos button").forEach(b => b.onclick = () => setGobo(d, d.gobo === b.dataset.g ? null : b.dataset.g)); a.appendChild(g);
+      if (d.gobo) {
+        slider(a, { label: "Pattern size", min: .4, max: 2.2, step: .1, get: () => d.gsize || 1, set: v => { d.gsize = v; upd(); }, fmt: v => Math.round(v * 100) + "%" });
+        slider(a, { label: "Rotate", min: -90, max: 90, step: 1, get: () => d.grot || 0, set: v => { d.grot = v; upd(); }, fmt: v => v + "°" });
+        slider(a, { label: "Shadow edge", min: 0, max: 100, step: 1, get: () => d.gsoft ?? 12, set: v => { d.gsoft = v; upd(); }, fmt: v => v < 8 ? "razor sharp" : v < 30 ? "crisp" : v < 65 ? "soft" : "very soft" });
+      }
+      slider(a, { label: "Beam", min: 6, max: 38, step: 1, get: () => d.zoom || 20, set: v => { d.zoom = v; upd(); }, fmt: v => v * 2 + "° wide" });
+    }
     if (S.grid) toggle(a, { label: "Honeycomb grid (less spill)", get: () => d.grid, set: v => { d.grid = v; upd(); } });
     const gf = document.createElement("div"); gf.className = "field";
     gf.innerHTML = `<label><span>Gel${q("Gel")}</span><output></output></label><select class="btn" style="width:100%">${Object.entries(GELS).map(([k, g]) => `<option value="${k}"${k === (d.gel || "none") ? " selected" : ""}>${g.label}</option>`).join("")}</select>`;
@@ -1867,6 +2134,10 @@ function renderCameraInspector(root) {
   buttons(b, [["Look through camera", () => setView("camera")]]);
 }
 
+function setFace(id) {
+  state.subject.face = id === "auto" ? undefined : id;
+  const R = subject && subject.userData.rig; if (R) { applyFace(R, poseFace()); lookAt(); castV++; updateLighting(); }
+}
 function setPose(id) {
   state.subject.pose = id;
   syncScene(); updateLighting(); refreshFields(); renderSubjectCard(); commit(); renderScene();
@@ -1888,6 +2159,13 @@ function renderSubjectInspector(root) {
     sel.onchange = () => setPose(sel.value); prev.onclick = () => step(-1); next.onclick = () => step(1);
     fields.push(() => { sel.value = cur(); }); sel.value = cur();
     a.appendChild(pf);
+    const pick = (label, opts, get, set) => {
+      const f = document.createElement("div"); f.className = "field";
+      f.innerHTML = `<label><span>${label}${q(label)}</span></label><select class="btn" style="width:100%">${opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>`;
+      const el = f.querySelector("select"), upd = () => { el.value = get(); }; el.onchange = () => { set(el.value); commit(); }; upd(); fields.push(upd); a.appendChild(f);
+    };
+    pick("Expression", [["auto", "From the pose"], ...Object.entries(FACES).map(([k, f]) => [k, f.label])], () => FACES[s.face] ? s.face : "auto", v => setFace(v));
+    pick("Eyes", [["auto", "From the pose"], ...Object.entries(GAZES)], () => GAZES[s.gaze] ? s.gaze : "auto", v => { s.gaze = v === "auto" ? undefined : v; lookAt(); envDirty = dirty = true; });
     seg(a, { label: "Model", options: [["model", "Female"], ["male", "Male"]], get: () => s.type, set: v => { s.type = v; syncScene(); updateLighting(); commit(); renderPanels(); renderScene(); } });
     hint(a, "Watch the shadow under the nose and the catchlights in the eyes: they show where the key light is.");
   } else {
@@ -1959,7 +2237,7 @@ function updateMeterUI() {
     <div class="m-hide" data-help="Key : fill"><span>Key : fill</span><b>${ratio ? (ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)) + ":1" : "—"}</b></div>`;
 }
 
-function renderPanels() { renderScene(); renderInspector(); renderSubjectCard(); updateHistoryButtons(); }
+function renderPanels() { renderGobos(); renderScene(); renderInspector(); renderSubjectCard(); updateHistoryButtons(); }
 
 function showSheet(which) {
   document.querySelectorAll("#sheetTabs button").forEach(b => b.classList.toggle("on", b.dataset.s === which));
@@ -2014,17 +2292,17 @@ function normalise(s) {
     subject: { type: "model", turn: 0, pose: "front", skin: "#b07a5a", cloth: "#8e8a84", table: "black", ...s.subject },
     backdrop: { color: "#3a3a3c", spill: 15, ...s.backdrop },
     camera: { ...DEFAULT_CAMERA, ...s.camera },
-    lights: [],
+    lights: [], preset: PRESETS[s.preset] ? s.preset : undefined,
   };
   if (!SUBJECTS[out.subject.type]) out.subject.type = "model";
   if (!TABLES[out.subject.table]) out.subject.table = "black";
   if (!FORMATS[out.camera.format]) out.camera.format = "4:5";
   if (!ISOS.includes(out.camera.iso)) out.camera.iso = 100;
   if (!SHUTTERS.some(x => Math.abs(x[0] - out.camera.t) < 1e-6)) out.camera.t = 1 / 125;
-  out.lights = (s.lights || []).filter(l => l && (HEADS[l.head] || l.head === "reflector")).slice(0, 16).map(l => ({
+  out.lights = (s.lights || []).filter(l => l && (HEADS[l.head] || isRefl(l))).slice(0, 16).map(l => ({
     id: uid(), name: "Light", mod: "softbox", stops: -2, grid: false, on: true, aim: "subject", x: 1, y: 1.9, z: 1, size: 1, surface: "white", ...l,
   }));
-  out.lights.forEach(l => { if (l.gel && !GELS[l.gel]) delete l.gel; if (!isRefl(l)) { if (!MODS[l.mod]) l.mod = "softbox"; l.stops = clamp(+l.stops || 0, HEADS[l.head].min, 0); } });
+  out.lights.forEach(l => { if (l.gel && !GELS[l.gel]) delete l.gel; if (l.gobo && !GOBOS[l.gobo]) delete l.gobo; if (!isRefl(l)) { if (!MODS[l.mod]) l.mod = "softbox"; l.stops = clamp(+l.stops || 0, HEADS[l.head].min, 0); } });
   return out;
 }
 
@@ -2175,7 +2453,7 @@ async function buildFromRef() {
       for (let it = 0; it < 4; it++) {
         refStatus(`Checking the match… ${it + 1}/4`);
         syncScene(); updateLighting(); envDirty = true; updateEnv(); await pause();
-        const st = Math.log2((want + 1e-3) / (Rm.readBackground(photoCanvas(480)).Y + 1e-3)); if (Math.abs(st) < .2) break;
+        const st = Math.log2((want + 1e-3) / (Rm.readBackground(photoCanvas(480, 2)).Y + 1e-3)); if (Math.abs(st) < .2) break;
         const c = new THREE.Color(state.backdrop.color), mx = Math.max(c.r, c.g, c.b, 1e-3); c.multiplyScalar(Math.min(clamp(2 ** (st * .85), .2, 5), .9 / mx)); state.backdrop.color = "#" + c.getHexString();
       }
     } else if (person && keyD) {
@@ -2183,7 +2461,7 @@ async function buildFromRef() {
       for (let it = 0; it < 3; it++) {
         refStatus(`Checking the match… ${it + 1}/3`);
         syncScene(); envDirty = true; updateEnv(); await pause();
-        const got = await Rm.analyse(photoCanvas(960), undefined, { quick: true });
+        const got = await Rm.analyse(photoCanvas(960, 5), undefined, { quick: true });
         if (got.fail || got.kind !== "person") break;
         const B = got.measure; let moved = false;
         if (!A.manual && Math.abs(A.key.az) <= 100 && Math.abs(B.key.az) <= 100) {
@@ -2282,27 +2560,27 @@ function endLesson(done) {
 }
 
 /* Export: render at high resolution straight from the 3D scene */
-function renderShot(cam, w, h, hide = []) {
+function renderShot(cam, w, h, hide = [], frames = 24) {
   const ow = W, oh = H, pr = renderer.getPixelRatio();
   const hidden = [gizmoHelper, ...hide].map(o => [o, o.visible]); hidden.forEach(([o]) => o.visible = false);
-  const rings = [...fixtures.values()].map(f => f.ring).concat(rigRing).map(o => [o, o.visible]); rings.forEach(([o]) => o.visible = false);
-  renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+  const rings = [...fixtures.values()].flatMap(f => [f.ring, f.beam]).concat(rigRing).map(o => [o, o.visible]); rings.forEach(([o]) => o.visible = false);
   const oldAspect = cam.aspect;
   if (cam.isPerspectiveCamera) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
-  renderer.shadowMap.needsUpdate = true;
+  const pic = new Picture(frames, 0);
+  for (let i = 0; i < frames; i++) drawInto(pic, cam, w, h);
+  renderer.setPixelRatio(1); renderer.setSize(w, h, false);
   renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h); renderer.setClearColor(BG); renderer.clear();
-  work.intensity = cam === photoCam ? 0 : (workLights ? .9 * Math.PI / renderer.toneMappingExposure : 0);
-  renderer.render(scene, cam);
-  work.intensity = 0;
+  pic.show(renderer); pic.dispose();
+  if (cam !== photoCam) { renderer.clearDepth(); renderer.render(overlay, cam); }
   const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(renderer.domElement, 0, 0, w, h);
   if (cam.isPerspectiveCamera) { cam.aspect = oldAspect; cam.updateProjectionMatrix(); }
   hidden.forEach(([o, v]) => o.visible = v); rings.forEach(([o, v]) => o.visible = v);
-  renderer.setPixelRatio(pr); renderer.setSize(ow, oh); dirty = true;
+  renderer.setPixelRatio(pr); renderer.setSize(ow, oh); redraw = true; mainPic.reset();
   return c;
 }
-function photoCanvas(long = 2400) {
+function photoCanvas(long = 2400, frames = 24) {
   const a = photoCam.aspect, w = a >= 1 ? long : Math.round(long * a), h = a >= 1 ? Math.round(long / a) : long;
-  return renderShot(photoCam, w, h, [rig]);
+  return renderShot(photoCam, w, h, [rig], frames);
 }
 function diagramCanvas(size = 1600) {
   const product = kindOf(state.subject.type) === "product";
@@ -2394,21 +2672,46 @@ function start() {
   if (isMobile()) showSheet("left");
   updateEnv();
   window.__plannerReady = true;
-  const l = $("#loading"); l.style.opacity = 0; setTimeout(() => l.remove(), 500);
+  // open the curtain only when the model, with skin and clothes, is really there (or after 10 s on a very slow connection)
+  const l = $("#loading"), kind = state.subject.type === "male" ? "male" : "female";
+  const person = kindOf(state.subject.type) === "person" && !rigs[kind];
+  if (person) l.textContent = "The model is getting ready…";
+  const dressed = person ? loadPerson(kind).catch(() => {}) : Promise.resolve();
+  Promise.race([dressed, pause(10000)]).then(() => pause(30)).then(() => Promise.race([prepare(), pause(8000)])).catch(() => {}).then(() => {
+    curtain = false; dirty = true; l.style.opacity = 0; setTimeout(() => l.remove(), 500);
+    dressed.then(() => pause(2500)).then(warmUp);
+  });
   if (localStorage.getItem("ksr-planner-hinted")) hideHint(); else localStorage.setItem("ksr-planner-hinted", 1);
   if (first) openSubjectPicker();
 }
 
-function loop() {
+let curtain = true;   // nothing is drawn until the first picture can be complete
+function loop(now) {
   requestAnimationFrame(loop);
-  if (viewMode === "studio" && orbit.update()) dirty = true;
-  if (viewMode === "top" && orbitTop.update()) dirty = true;
-  if (envDirty && performance.now() - lastEnv > 160) updateEnv();
-  if (!dirty) return;
-  dirty = false;
-  render();
+  if (curtain) return;
+  if (viewMode === "studio") orbit.update();
+  if (viewMode === "top") orbitTop.update();
+  now = now || performance.now();
+  const changed = dirty || moved;
+  if (dirty) shotPic.reset();
+  if (changed) { mainPic.reset(); lastLive = now; }
+  dirty = moved = false;
+  const live = now - lastLive < 160;
+  if (live && changed && wasLive) {   // keep movement smooth: fewer pixels if this device is falling behind, more if it has time to spare
+    const dt = now - lastTick;
+    if (dt > 34 && dt < 400) liveScale = Math.max(.35, liveScale * .93); else if (dt < 20) liveScale = Math.min(1, liveScale * 1.01);
+  }
+  lastTick = now;
+  if (live !== wasLive) mainPic.reset();
+  wasLive = live;
+  if (!live && envDirty) updateEnv();   // mirror reflections (eyes, glass, metal) catch up as soon as you stop
+  else if (envDirty && now - lastEnv > 350 && kindOf(state.subject.type) === "product") updateEnv();
+  if (!changed && !redraw && mainPic.done && (viewMode === "camera" || shotPic.done)) return;
+  if (live && !changed && !redraw && mainPic.n) return;
+  redraw = false; tick++;
+  render(live);
 }
 start();
 loop();
 // handle for checking the scene from the browser console
-window.__planner = { get state() { return state; }, get meter() { return lastMeter; }, apply: () => { syncScene(); renderPanels(); }, chooseSubject, applyPreset, setView, select, gizmo, studioCam, fixtures, focusView, photoCanvas, diagramCanvas, sheetCanvas, redraw: () => { dirty = true; }, get subject() { return subject; }, POSES, applyPose, importProduct, get customAsset() { return customAsset; } };
+window.__planner = { addLight, move: () => { syncScene(); }, get state() { return state; }, get meter() { return lastMeter; }, apply: () => { syncScene(); renderPanels(); }, chooseSubject, applyPreset, setView, select, gizmo, studioCam, fixtures, focusView, updateEnv, photoCanvas, diagramCanvas, sheetCanvas, redraw: () => { dirty = true; }, get subject() { return subject; }, get rigs() { return rigs; }, get liveScale() { return liveScale; }, get warm() { return warm; }, get curtain() { return curtain; }, POSES, applyPose, FACES, setFace, setPose, setGobo, applyFace, lookAt, importProduct, get customAsset() { return customAsset; } };

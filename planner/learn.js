@@ -24,6 +24,12 @@ export const HELP = {
   "camera:Height": ["Camera height", "Eye level feels natural. Lower makes a person look powerful; higher makes them look smaller."],
   "Framing (up / down)": ["Framing", "Tips the camera up or down to choose what's in the picture. Leave a little space above the head."],
   "Turn": ["Turn", "Rotates the subject. Turning a face towards the main light opens it up; turning it away adds drama."],
+  "Shadow pattern": ["Shadow pattern", "A metal plate with shapes cut out (photographers call it a gobo). Light only gets through the holes, so its pattern falls on the person. It needs a small, hard light, so the planner switches this light to a projector."],
+  "Pattern size": ["Pattern size", "Bigger shapes read better on a face; small ones turn into texture."],
+  "Shadow edge": ["Shadow edge", "How sharp the pattern's edges are. In a real studio you focus the projector's lens, or move the plate nearer the person to sharpen it."],
+  "Beam": ["Beam", "How wide the projector's cone of light is. Narrow lights only the face."],
+  "Expression": ["Expression", "What the face is doing. From the pose picks one that suits the pose. Smiles lift the cheeks, which changes where the shadows fall."],
+  "Eyes": ["Eyes", "Where the model looks. Looking into the lens connects with the viewer; looking away tells a story."],
   "Pose": ["Pose", "How the model stands or sits. Pick the one closest to your shoot: raised arms and lowered heads change where shadows fall."],
   "Paper colour": ["Backdrop colour", "The paper behind the subject. With no light on it, even white paper turns grey, and grey paper turns nearly black."],
   "Room light": ["Room light", "The ordinary lamps or daylight in the room. Studios keep this low so only the flashes light the picture."],
@@ -46,6 +52,7 @@ export const SHAPERS = {
   dish: "Beauty dish: between soft and hard. Shows cheekbones and skin texture; used for beauty and fashion.",
   umbrella: "Umbrella: soft light that goes everywhere. Easy fill, but hard to keep off the backdrop.",
   standard: "Standard reflector: small and hard. Sharp shadows and strong contrast; good for backdrops and drama.",
+  projector: "Projector: a hard light with a lens. Slide a pattern in front of it to throw shadows such as blinds or leaves.",
   snoot: "Snoot: a tube that makes a small spot of light. For hair, jewellery or a circle on the backdrop.",
 };
 
