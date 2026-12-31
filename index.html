@@ -3,8 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Keshav Reddy Studios</title>
-<meta name="description" content="Portfolio of Keshav Reddy, wildlife photographer and nature conservationist based in Hyderabad.">
+<title>Keshav Reddy | Wildlife Photographer in Hyderabad, India</title>
+<meta name="description" content="Wildlife, street, product and portrait photography by Keshav Reddy, a wildlife photographer and nature conservationist in Hyderabad, India. Open for commissions.">
+<link rel="canonical" href="https://keshavreddy-studios.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Keshav Reddy Studios">
+<meta property="og:title" content="Keshav Reddy | Wildlife Photographer in Hyderabad, India">
+<meta property="og:description" content="Wildlife, street, product and portrait photography. Open for commissions.">
+<meta property="og:url" content="https://keshavreddy-studios.vercel.app/">
+<meta property="og:image" content="https://keshavreddy-studios.vercel.app/photos/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A black-maned lion lying in green grass, photographed by Keshav Reddy">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "@id": "https://keshavreddy-studios.vercel.app/#site", "url": "https://keshavreddy-studios.vercel.app/", "name": "Keshav Reddy Studios"}, {"@type": "Person", "@id": "https://keshavreddy-studios.vercel.app/#keshav", "name": "Keshav Reddy", "jobTitle": "Wildlife photographer", "description": "Wildlife photographer and nature conservationist based in Hyderabad.", "url": "https://keshavreddy-studios.vercel.app/", "image": "https://keshavreddy-studios.vercel.app/photos/me.jpg", "address": {"@type": "PostalAddress", "addressLocality": "Hyderabad", "addressRegion": "Telangana", "addressCountry": "IN"}, "knowsAbout": ["Wildlife photography", "Street photography", "Product photography", "Portrait photography"], "sameAs": ["https://www.instagram.com/keshav_ofalltrades/", "https://www.youtube.com/@chennakesavareddy4745", "https://www.linkedin.com/in/chenna-kesava-reddy-8ab305270/"]}]}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -528,6 +540,15 @@
     background: var(--fg); color: var(--bg); transition: transform .3s var(--ease), gap .3s var(--ease);
   }
   .send:hover { transform: translateY(-2px); gap: 14px; }
+  .send b { font-weight: inherit; }
+  .send[disabled] { opacity: .55; pointer-events: none; }
+  .hp { position: absolute; left: -9999px; }
+  .form-note { outline: none; line-height: 1.5; }
+  .form-note:not(:empty) { margin-top: 22px; }
+  .form-note strong { display: block; font-size: 18px; font-weight: 600; }
+  .form-note .ways { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .form-note .ways a { padding: 12px 18px; border: 1px solid var(--line); border-radius: 999px; font-size: 15px; transition: border-color .25s, color .25s; }
+  .form-note .ways a:hover { border-color: var(--accent); color: var(--accent); }
 
   .contact-info > * + * { margin-top: 56px; }
   .direct .mail {
@@ -774,7 +795,7 @@
   <div class="wordmark">
     <div class="cat-layer cat-layer--panther" aria-hidden="true"><div class="cat-intro"><div class="panther"></div></div></div>
     <div class="cat-layer cat-layer--leopard" aria-hidden="true"><div class="cat-intro"><div class="leopard"></div></div></div>
-    <h1 id="wordmark"></h1>
+    <h1 id="wordmark">Keshav Reddy</h1>
   </div>
 
   <div class="overlay" role="dialog" aria-modal="true" aria-label="Menu">
@@ -803,8 +824,8 @@
       <figure class="portrait"><img id="portrait" alt="" loading="lazy"></figure>
       <div class="about-copy">
         <div class="eyebrow">About</div>
-        <h2 id="statement-about"></h2>
-        <p id="about-text"></p>
+        <h2 id="statement-about">Keshav Reddy is a wildlife photographer and nature conservationist based in Hyderabad, who loves exploring new genres in photography.</h2>
+        <p id="about-text">“Through my lens, I don’t just capture nature — I seek to protect its tomorrow.”</p>
         <ul class="services" id="services"></ul>
       </div>
     </section>
@@ -839,7 +860,9 @@
             </label>
           </div>
 
-          <button class="send" type="submit">Compose email <span aria-hidden="true">&#8594;</span></button>
+          <input class="hp" type="checkbox" name="botcheck" tabindex="-1" autocomplete="off" aria-hidden="true">
+          <button class="send" type="submit"><b>Send message</b> <span aria-hidden="true">&#8594;</span></button>
+          <div class="form-note" id="form-note" role="status" tabindex="-1"></div>
         </form>
 
         <aside class="contact-info">
@@ -897,6 +920,9 @@ const SITE = {
   portrait: "photos/me.jpg",
   services: ["Wildlife", "Street", "Product", "Model"], // each opens that genre in the gallery
   email: "chennavallela5@gmail.com",
+  // Web3Forms access key: messages from the contact form go to the inbox it was made for. It is public by design.
+  // While it is empty, the form offers WhatsApp or email instead.
+  formKey: "",
   location: "Hyderabad, India",
   status: "Open for commissions",
   // Contact form topics: the label on the button and the hint shown in the message box.
@@ -980,7 +1006,6 @@ const $ = (s, el = document) => el.querySelector(s);
   } else intro.remove();
 }
 const fullName = `${SITE.firstName} ${SITE.lastName}`;
-document.title = `${fullName} Studios`;
 
 $("#wordmark").innerHTML =
   `<span class="line"><span>${SITE.firstName}</span></span><span class="line"><span>${SITE.lastName}</span></span>`;
@@ -1050,7 +1075,8 @@ const gmailCompose = (subject = "", body = "") =>
   (body ? "&body=" + encodeURIComponent(body) : "");
 
 $("#mail").textContent = SITE.email;
-$("#mail").href = gmailCompose();
+// phones open their own email app; computers open Gmail, since many have no email app set up
+$("#mail").href = matchMedia("(pointer: coarse)").matches ? `mailto:${SITE.email}` : gmailCompose();
 // Phones get the tall, phone-shaped version of the portfolio PDF
 if (matchMedia("(max-width: 760px)").matches) $("#dl-pdf").href = "downloads/Keshav-Reddy-Portfolio-Mobile.pdf";
 $("#city").textContent = SITE.location;
@@ -1201,8 +1227,42 @@ form.addEventListener("submit", e => {
   const d = Object.fromEntries(new FormData(form));
   const subject = `${topic.label} — ${d.name}${d.org ? ` (${d.org})` : ""}`;
   const body = `${d.message}\n\n— ${d.name}\n${d.email}${d.org ? `\n${d.org}` : ""}`;
-  window.open(gmailCompose(subject, body), "_blank", "noopener");
+  if (d.botcheck) return;
+  if (!SITE.formKey) { otherWays("Choose how to send it", "Your message is already filled in.", subject, body); return; }
+  sendMessage(d, subject, body);
 });
+const note = $("#form-note"), sendBtn = form.querySelector(".send");
+// the same message, ready to send from the visitor's own WhatsApp or email
+function otherWays(title, text, subject, body) {
+  note.innerHTML = `<strong></strong><span></span><div class="ways"><a data-w="wa">WhatsApp</a><a data-w="mail">Email app</a><a data-w="gmail">Gmail</a></div>`;
+  note.querySelector("strong").textContent = title; note.querySelector("span").textContent = text;
+  const to = {
+    wa: SITE.socials.find(s => s.icon === "whatsapp").href.split("?")[0] + "?text=" + encodeURIComponent(`${subject}\n\n${body}`),
+    mail: `mailto:${SITE.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
+    gmail: gmailCompose(subject, body),
+  };
+  note.querySelectorAll("a").forEach(a => { a.href = to[a.dataset.w]; if (a.dataset.w !== "mail") { a.target = "_blank"; a.rel = "noopener"; } });
+  note.focus({ preventScroll: true }); note.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+async function sendMessage(d, subject, body) {
+  const label = sendBtn.querySelector("b");
+  sendBtn.disabled = true; label.textContent = "Sending…"; note.textContent = "";
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 20000);
+  try {
+    const res = await fetch("https://api.web3forms.com/submit", {
+      method: "POST", signal: stop.signal, headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ access_key: SITE.formKey, subject, from_name: "Keshav Reddy Studios", name: d.name, email: d.email, topic: topic.label, company: d.org || "Not given", message: d.message }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.success) throw new Error("not sent");
+    form.reset();
+    note.innerHTML = "<strong>Message sent</strong><span></span>";
+    note.querySelector("span").textContent = `Thank you, ${d.name}. The reply will come to ${d.email}.`;
+    note.focus({ preventScroll: true }); note.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  } catch (err) {
+    otherWays("That didn’t go through", "Your message is still here. Please send it one of these ways instead.", subject, body);
+  } finally { clearTimeout(timer); sendBtn.disabled = false; label.textContent = "Send message"; }
+}
 $("#copyright").textContent = `© ${new Date().getFullYear()} ${fullName}`;
 $("#location").textContent = SITE.location;
 

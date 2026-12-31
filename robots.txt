@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /preview
+
+Sitemap: https://keshavreddy-studios.vercel.app/sitemap.xml
